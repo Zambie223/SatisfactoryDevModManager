@@ -1,3 +1,4 @@
+using Sdmm.Core.Packaging;
 using Sdmm.Core.Installs;
 
 namespace Sdmm.Core.Installing;
@@ -61,16 +62,7 @@ public sealed class Installer
 
                 var staged = InstallPaths.Combine(batchDir, "new", modRef);
                 _log($"{modRef}: extracting {Path.GetFileName(action.Request.Package.ZipPath)}");
-                foreach (var (rel, open) in action.Request.Package.ExtractEntries())
-                {
-                    if (rel.Equals(SdmmMarker.FileName, StringComparison.OrdinalIgnoreCase) ||
-                        rel.Equals(ModScanner.SmmMarkerFileName, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue; // never let a zip plant an ownership marker
-                    }
-                    using var s = open();
-                    fs.WriteFile(InstallPaths.Combine(staged, rel), s);
-                }
+                WriteFiles(fs, staged, action.Request.Package);
                 fs.WriteAllText(InstallPaths.Combine(staged, SdmmMarker.FileName), BuildMarker(action, plan.Game.Target).ToJson());
 
                 var swap = new Swap(action.Destination, staged);
@@ -105,6 +97,105 @@ public sealed class Installer
         TryDelete(fs, batchDir);
         TryDeleteIfEmpty(fs, StagingDir);
         return new InstallResult(installed, skipped);
+    }
+
+    /// <summary>Files up to this size are read into memory and uploaded side by side; bigger ones stream from the zip.</summary>
+    internal const long ParallelBufferLimit = 4 * 1024 * 1024;
+
+    // Never let a zip plant an ownership marker.
+    private static bool IsMarkerFile(string rel) =>
+        rel.Equals(SdmmMarker.FileName, StringComparison.OrdinalIgnoreCase) ||
+        rel.Equals(ModScanner.SmmMarkerFileName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Writes a package's files into its staging folder. Where the file system takes several requests at once (SFTP),
+    /// the folders are made first and the files then go up side by side: over a slow link each request is a round trip,
+    /// so this saves most of the wait. Everything lands in the staging folder, which replaces the installed copy only
+    /// once every file is written, so the order files arrive in doesn't matter. Returns only after every upload ended.
+    /// </summary>
+    private static void WriteFiles(IInstallFileSystem fs, string staged, ModPackage package)
+    {
+        int atOnce = fs.MaxConcurrentRequests;
+        if (atOnce <= 1)
+        {
+            foreach (var (rel, open, _) in package.ExtractEntries())
+            {
+                if (IsMarkerFile(rel)) continue;
+                using var s = open();
+                fs.WriteFile(InstallPaths.Combine(staged, rel), s);
+            }
+            return;
+        }
+
+        // Folders first, parents before children, so the uploads don't each check or create them.
+        var folders = package.ExtractEntries()
+            .Where(e => !IsMarkerFile(e.RelativePath) && e.RelativePath.Contains('/'))
+            .Select(e => e.RelativePath[..e.RelativePath.LastIndexOf('/')])
+            .Distinct(StringComparer.Ordinal)
+            .OrderBy(f => f.Count(c => c == '/'))
+            .ToList();
+        fs.CreateDirectory(staged);
+        foreach (var f in folders) fs.CreateDirectory(InstallPaths.Combine(staged, f));
+
+        // The zip is read on this thread only (its entries can't be read from several threads); small files are
+        // copied into memory and handed to an upload task, big ones are uploaded from here while the others run.
+        using var slots = new SemaphoreSlim(atOnce, atOnce);
+        var uploads = new List<Task>();
+        Exception? failure = null;
+        try
+        {
+            foreach (var (rel, open, length) in package.ExtractEntries())
+            {
+                if (IsMarkerFile(rel)) continue;
+                if (uploads.Any(t => t.IsFaulted)) break; // one failed: the install is rolled back, stop sending more
+                var path = InstallPaths.Combine(staged, rel);
+                if (length <= ParallelBufferLimit)
+                {
+                    var buffer = new MemoryStream((int)length);
+                    using (var s = open()) s.CopyTo(buffer);
+                    buffer.Position = 0;
+                    slots.Wait();
+                    uploads.Add(Task.Run(() =>
+                    {
+                        try
+                        {
+                            using (buffer) fs.WriteFile(path, buffer);
+                        }
+                        finally
+                        {
+                            slots.Release();
+                        }
+                    }));
+                }
+                else
+                {
+                    slots.Wait();
+                    try
+                    {
+                        using var s = open();
+                        fs.WriteFile(path, s);
+                    }
+                    finally
+                    {
+                        slots.Release();
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            failure = ex;
+        }
+        // Wait for every upload, even after a failure: the rollback deletes the staging folder they write into.
+        try
+        {
+            Task.WaitAll(uploads.ToArray());
+        }
+        catch (AggregateException ae) when (ae.InnerExceptions.Count > 0)
+        {
+            failure ??= ae.InnerExceptions[0];
+        }
+        if (failure is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(failure).Throw();
     }
 
     /// <summary>Removes a mod this tool installed. Refuses folders owned by SMM or without our marker.</summary>

@@ -17,6 +17,7 @@ public sealed class LoggingInstallFileSystem(IInstallFileSystem inner) : IInstal
     public IReadOnlyList<string> ListDirectories(string path) => inner.ListDirectories(path);
     public IReadOnlyList<string> ListFiles(string path) => inner.ListFiles(path);
     public string ReadAllText(string path) => inner.ReadAllText(path);
+    public int MaxConcurrentRequests => inner.MaxConcurrentRequests;
 
     public void WriteAllText(string path, string contents) => Do("write", path, () => inner.WriteAllText(path, contents), $" ({contents.Length} chars)");
     public void WriteFile(string path, Stream contents) =>

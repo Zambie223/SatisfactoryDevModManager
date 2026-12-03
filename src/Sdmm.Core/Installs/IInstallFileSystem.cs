@@ -26,6 +26,12 @@ public interface IInstallFileSystem
     void MoveDirectory(string from, string to);
     /// <summary>Deletes a file. No-op if it does not exist. (Used by mod takeover, to remove SMM's marker.)</summary>
     void DeleteFile(string path) => throw new NotSupportedException($"{GetType().Name} can't delete files.");
+
+    /// <summary>
+    /// How many calls (reads and writes) may run at once from different threads; 1 means one at a time. Full scans and
+    /// installs use it: over SFTP every call is a round trip to the server, so doing several at once saves most of the wait.
+    /// </summary>
+    int MaxConcurrentRequests => 1;
 }
 
 public static class InstallPaths

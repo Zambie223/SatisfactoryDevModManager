@@ -100,9 +100,10 @@ public sealed partial class ModPackage
 
     /// <summary>
     /// Enumerates file entries with validated relative paths. Each Open delegate is only valid while the
-    /// enumeration is in progress (the zip is closed when enumeration ends).
+    /// enumeration is in progress (the zip is closed when enumeration ends), and only on the enumerating thread.
+    /// Length is the uncompressed size.
     /// </summary>
-    public IEnumerable<(string RelativePath, Func<Stream> Open)> ExtractEntries()
+    public IEnumerable<(string RelativePath, Func<Stream> Open, long Length)> ExtractEntries()
     {
         using var zip = OpenZip(ZipPath);
         foreach (var entry in zip.Entries)
@@ -110,7 +111,7 @@ public sealed partial class ModPackage
             var name = NormalizeEntryPath(entry.FullName, ZipPath);
             if (name.EndsWith('/')) continue;
             var e = entry;
-            yield return (name, () => e.Open());
+            yield return (name, () => e.Open(), e.Length);
         }
     }
 

@@ -2,6 +2,18 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
+## 0.4.5 (2026-12-03)
+
+### Changed
+- **Fewer pop-ups when changing a server's mods:** installing or updating one mod on a server no longer asks "Install … on the server?" first, and the "Restart the server" message you had to click away after every change is now a banner over the server's mod list. Hide the banner once the server has restarted. On hosts that lock the server's files while it runs, it also goes away by itself the next time SDMM finds them locked. Applying a modpack to a server no longer ends with its own "Modpack applied" message either. Real warnings (missing or mismatched dependencies, low disk space, VirusTotal, a locked server) still ask.
+- **Hosted SFTP servers are much faster to work with:**
+  - SDMM reads up to 16 mod folders at a time instead of one after another. On a test server with 43 mods about 60 ms away, reading them went from about 32 seconds to about 3.
+  - The check that the server's Mods folder can be changed runs while the mods are read, not after.
+  - Installing uploads a mod's files several at a time, and no longer checks the mod's folder before every file.
+  - The connection stays open between actions (closed after 3 minutes unused), instead of connecting again for every install, refresh and check, which took about 2 seconds each time.
+  - A request the server never answers now fails after 2 minutes instead of waiting forever.
+  - FTP servers work as before: one request at a time, a new connection for each action.
+
 ## 0.4.4 (2026-11-22)
 
 ### Added

@@ -65,6 +65,8 @@ public partial class MainWindow : Window, IDialogs
                     Brand.Current.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 e.Cancel = true;
         };
+        // Close kept-open server connections politely instead of leaving them to the process exit.
+        Closed += (_, _) => _vm.CloseServerConnections();
         // Keep the log scrolled to the newest line.
         ((INotifyCollectionChanged)LogList.Items).CollectionChanged += (_, e) =>
         {

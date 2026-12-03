@@ -245,6 +245,17 @@
                     </StackPanel>
                 </DockPanel>
             </Border>
+            <!-- Mods changed on the server since it last ran: it needs a restart to load them -->
+            <Border Background="{StaticResource BgBrush}" BorderBrush="{StaticResource InfoBrush}" BorderThickness="0,0,0,2" Padding="14,8"
+                    Visibility="{Binding RestartBannerText, Converter={StaticResource EmptyToCollapsed}}">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Left" Text="&#xE72C;" FontFamily="{StaticResource IconFont}" FontSize="16"
+                               Foreground="{StaticResource InfoBrush}" VerticalAlignment="Center" Margin="0,0,10,0" />
+                    <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE711;" Command="{Binding DismissRestartBannerCommand}"
+                            VerticalAlignment="Center" Margin="10,0,0,0" ToolTip="Hide (the server has been restarted)" AutomationProperties.Name="Hide restart reminder" />
+                    <TextBlock Text="{Binding RestartBannerText}" TextWrapping="Wrap" VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
             <!-- The game or server differs from the modpack it follows (changed outside SDMM) -->
             <Border Background="{StaticResource BgBrush}" BorderBrush="{StaticResource InfoBrush}" BorderThickness="0,0,0,2" Padding="14,8"
                     Visibility="{Binding ModpackMismatchText, Converter={StaticResource EmptyToCollapsed}}">

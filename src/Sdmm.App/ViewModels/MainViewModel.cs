@@ -35,7 +35,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// </summary>
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(PlayCommand), nameof(OpenModsFolderCommand))]
-    [NotifyPropertyChangedFor(nameof(TargetBannerText))]
+    [NotifyPropertyChangedFor(nameof(TargetBannerText), nameof(RestartBannerText))]
     private InstallItem? _selectedInstall;
 
     /// <summary>The game install picked in "My game" mode; also what server sync installs into.</summary>
@@ -70,6 +70,33 @@ public sealed partial class MainViewModel : ObservableObject
                 ? $"Managing the server '{s.Name}' ({s.DisplayLocation}). Installs and removals happen on the server. Stop it in your host's panel first (hosts lock the files while it runs) and start it again afterwards."
                 : $"Managing the server '{s.Name}' ({s.DisplayLocation}). Installs and removals happen on the server; restart it afterwards."
             : "Managing a server: add one or pick one in the sidebar.";
+
+    /// <summary>Servers whose mods changed since SDMM last saw them running (keys): they need a restart to load the changes.</summary>
+    private readonly HashSet<string> _restartPending = [];
+
+    /// <summary>Shown over a server's mod list after its mods changed, in place of a message to click away after every change.</summary>
+    public string RestartBannerText => SelectedInstall is { IsServer: true } s && _restartPending.Contains(s.Config.Key)
+        ? (s.IsRemote
+            ? "Mods changed on this server. Start (or restart) it from your host's panel so it loads them. Everyone joining needs exactly the same versions."
+            : "Mods changed on this server. Restart it so it loads them. Everyone joining needs exactly the same versions.")
+        : "";
+
+    /// <summary>After installing or removing mods on a server: shows the restart banner for it.</summary>
+    private void NoteServerChanged(InstallItem item)
+    {
+        if (item.IsServer && _restartPending.Add(item.Config.Key)) OnPropertyChanged(nameof(RestartBannerText));
+    }
+
+    private void ClearRestartPending(InstallItem item)
+    {
+        if (_restartPending.Remove(item.Config.Key)) OnPropertyChanged(nameof(RestartBannerText));
+    }
+
+    [RelayCommand]
+    private void DismissRestartBanner()
+    {
+        if (SelectedInstall is { } s) ClearRestartPending(s);
+    }
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(CanSwitchInstall))]
@@ -528,7 +555,15 @@ public sealed partial class MainViewModel : ObservableObject
         return ImportedZips.Merge(_discovery?.Mods ?? [], imported);
     }
 
-    private OpenedInstall Open(InstallItem item) =>
+    /// <summary>SFTP connections kept open between actions (each new connection costs about 2 s on a hosted server).</summary>
+    private readonly ServerConnections _connections = new();
+
+    public void CloseServerConnections() => _connections.Dispose();
+
+    /// <summary>Opens an install. For an SFTP server this reuses the connection kept from the last action.</summary>
+    private OpenedInstall Open(InstallItem item) => _connections.Open(item, () => Connect(item));
+
+    private OpenedInstall Connect(InstallItem item) =>
         InstallFactory.Open(item.Config, SecretProtector.Unprotect,
             fingerprint => _dialogs.Confirm("New server key",
                 $"First connection to {item.Name}.\n\nServer fingerprint:\n{fingerprint}\n\n" +
@@ -885,6 +920,9 @@ public sealed partial class MainViewModel : ObservableObject
             read = await Task.Run(() => ReadInstall(item));
         }
         if (read.LockError is null) _lockPromptDeclined.Remove(item.Config.Key);
+        // Hosts lock the Mods folder while the server runs, and changes need it unlocked: locked now means the server
+        // was started after the last change, so it has loaded it.
+        else ClearRestartPending(item);
         _scan = (item, read);
         var (target, installed, lockError, problems) = (read.Target, read.Mods, read.LockError, read.Problems);
         item.Status = $"{target}, {installed.Count} mod{(installed.Count == 1 ? "" : "s")}" + (lockError is null ? "" : " · Mods folder locked");
@@ -1014,14 +1052,29 @@ public sealed partial class MainViewModel : ObservableObject
         using var opened = Open(item);
         using var stop = ct.Register(() =>
         {
+            // A kept-open connection has to be closed itself; disposing what Open returned only hands it back.
+            _connections.Abort(item);
             try { opened.Dispose(); }
             catch (Exception) { } // closing mid-operation; the read throws and is treated as cancelled
         });
         var info = opened.Install.Detect();
         var fs = opened.Install.FileSystem;
-        var mods = ModScanner.Scan(fs);
+        // The write check (several steps, ~3 s on a hosted server) runs alongside the scan where the connection takes
+        // several requests at once. Its throwaway folder starts with a dot, which scans skip.
+        var access = item.IsRemote && fs.MaxConcurrentRequests > 1 ? Task.Run(() => ModsFolderAccess.Check(fs)) : null;
+        IReadOnlyList<InstalledMod> mods;
+        try
+        {
+            mods = ModScanner.Scan(fs);
+        }
+        catch
+        {
+            try { access?.Wait(); } catch (Exception) { } // finish (or fail) before the connection is handed back
+            throw;
+        }
+        var lockError = !item.IsRemote ? null : access is not null ? access.GetAwaiter().GetResult() : ModsFolderAccess.Check(fs);
         var problems = ModHealth.Check(mods, info.Changelist, item.IsRemote ? null : _smm, item.IsRemote ? null : item.Config.Path, fs);
-        return new InstallRead(info.Target, mods, item.IsRemote ? ModsFolderAccess.Check(fs) : null, problems, info.Changelist);
+        return new InstallRead(info.Target, mods, lockError, problems, info.Changelist);
     }
 
     /// <summary>Servers whose "probably running" prompt was dismissed while just reading them (asked again once unlocked).</summary>
@@ -1505,11 +1558,9 @@ public sealed partial class MainViewModel : ObservableObject
             await InstallFromSmrCoreAsync([new Sdmm.Core.Smr.SmrRequest(row.ModReference, row.SelectedSmrVersion?.Version?.Version)]);
             return;
         }
-        var build = row.SelectedBuild!.Build;
-        if (item.IsServer && !_dialogs.Confirm("Install to server",
-                $"Install {build.ModReference} {build.Tag} on the server '{item.Name}'?\n\n{ServerNote(item)} Everyone joining must then have exactly this version."))
-            return;
-        await InstallBuildsAsync(item, [build]);
+        // No "are you sure" for a server: the click is the decision, and the restart banner afterwards says what's next.
+        // Real problems (dependencies, low disk space, VirusTotal, a locked server) still ask or explain.
+        await InstallBuildsAsync(item, [row.SelectedBuild!.Build]);
         await RefreshAfterChangeAsync(item);
     });
 
@@ -1643,10 +1694,7 @@ public sealed partial class MainViewModel : ObservableObject
         var freed = await Task.Run(() => cache.Prune(KeepBuildsPerAsset));
         if (freed > 0) Log($"Download cache: removed older builds ({freed / 1048576.0:0.0} MB freed; they can be downloaded again).");
         UpdateCacheSize();
-        if (item.IsServer && result.Installed.Count > 0 && !_quietInstallResults)
-            _dialogs.Info("Restart the server", item.IsRemote
-                ? "Installed on the server. Start (or restart) it from your host's panel so it loads the new version."
-                : "Installed on the server. Restart it so it loads the new version.");
+        if (result.Installed.Count > 0) NoteServerChanged(item);
         return true;
     }
 
@@ -1674,6 +1722,7 @@ public sealed partial class MainViewModel : ObservableObject
             return true;
         });
         if (!removed) return;
+        NoteServerChanged(item);
         await RefreshAfterChangeAsync(item);
     });
 
@@ -1794,14 +1843,13 @@ public sealed partial class MainViewModel : ObservableObject
         if (target.IsServer) text += "\n\n" + ServerNote(target);
         if (!_dialogs.Confirm("Match", text)) return;
 
-        // The parts run one after another; each part's own "done" message is held back so there's one result at the end.
+        // The parts run one after another, with one result at the end.
         var steps = new List<string>();
         if (installs.Count > 0) steps.Add($"installing {installs.Count} dev build{(installs.Count == 1 ? "" : "s")}");
         if (fromSmr.Count > 0) steps.Add($"installing {fromSmr.Count} mod{(fromSmr.Count == 1 ? "" : "s")} from SMR");
         if (removes.Count > 0) steps.Add($"removing {removes.Count} mod{(removes.Count == 1 ? "" : "s")}");
         int step = 0;
         void Next() => SyncStepText = $"Step {++step} of {steps.Count}: {steps[step - 1]}";
-        _quietInstallResults = true;
         try
         {
             if (installs.Count > 0)
@@ -1818,13 +1866,15 @@ public sealed partial class MainViewModel : ObservableObject
             if (removes.Count > 0)
             {
                 Next();
-                await Task.Run(() =>
+                bool removed = await Task.Run(() =>
                 {
                     using var opened = Open(target);
-                    if (!EnsureServerWritable(target, opened.Install)) return;
+                    if (!EnsureServerWritable(target, opened.Install)) return false;
                     var installer = new Installer(Log);
                     foreach (var r in removes) { installer.Uninstall(opened.Install, r); MarkChanged([r]); }
+                    return true;
                 });
+                if (removed) NoteServerChanged(target);
             }
             SyncStepText = "Checking the result…";
             // Show the result: a successful match leaves only in-sync, one-sided and hand-fix lines.
@@ -1833,7 +1883,6 @@ public sealed partial class MainViewModel : ObservableObject
         }
         finally
         {
-            _quietInstallResults = false;
             SyncStepText = "";
         }
         var left = SyncLines.Count(l => l.IsActionable);
@@ -1845,9 +1894,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>The step a multi-part operation (Match) is on, shown in the sync window; empty otherwise.</summary>
     [ObservableProperty] private string _syncStepText = "";
-
-    /// <summary>Set during a multi-part operation, so a part's own "installed, restart the server" message waits for the end.</summary>
-    private bool _quietInstallResults;
 
     /// <summary>
     /// For a removal: the installed mods (that aren't being removed too) that require one of <paramref name="removing"/>,
@@ -2093,6 +2139,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_dialogs.Confirm("Remove from list", $"Remove '{item.Name}' from this list?\n\nNothing is deleted from the game folder or the server."))
             return;
         Installs.Remove(item);
+        _connections.Forget(item);
         if (SelectedLocal == item) SelectedLocal = Installs.FirstOrDefault(i => !i.IsServer);
         if (SelectedServer == item) SelectedServer = Installs.FirstOrDefault(i => i.IsServer);
         if (_syncFor is { } p && (p.Server == item || p.Local == item))
@@ -2855,29 +2902,21 @@ public sealed partial class MainViewModel : ObservableObject
 
         using var opened = await Task.Run(() => Open(item));
         _smm = SmmState.Load(_config.SmmDirectory);
-        // Installs, then removals: the install part's own "restart the server" message waits until both are done.
-        _quietInstallResults = true;
-        try
+        // Installs, then removals.
+        if (installRequests.Count > 0 && !await InstallRequestsAsync(item, opened, installRequests, cache, takeOver.Count == 0 ? installed : null, virusTotalChecked: true)) return;
+        if (remove.Count > 0)
         {
-            if (installRequests.Count > 0 && !await InstallRequestsAsync(item, opened, installRequests, cache, takeOver.Count == 0 ? installed : null, virusTotalChecked: true)) return;
-            if (remove.Count > 0)
-                await Task.Run(() =>
-                {
-                    var installer = new Installer(Log);
-                    foreach (var r in remove) { installer.Uninstall(opened.Install, r); MarkChanged([r]); }
-                });
-        }
-        finally
-        {
-            _quietInstallResults = false;
+            await Task.Run(() =>
+            {
+                var installer = new Installer(Log);
+                foreach (var r in remove) { installer.Uninstall(opened.Install, r); MarkChanged([r]); }
+            });
+            NoteServerChanged(item);
         }
         Log($"Applied modpack '{pack.Name}' to {item.Name}: {installRequests.Count} installed or changed, {remove.Count} removed, {skipped.Count + notFound.Count} skipped.");
         SetActiveModpack(item, pack);
         // Updated to newer versions: the pack keeps them, as it would for any update made while it's followed.
         SaveNewerVersions(changes.Unchanged.Concat(installRequests.Select(r => r.Package.ModReference)));
-        if (item.IsServer && installRequests.Count + remove.Count > 0)
-            _dialogs.Info("Modpack applied", $"Applied '{pack.Name}' to the server '{item.Name}'.\n\n" +
-                (item.IsRemote ? "Start (or restart) it from your host's panel so it loads the changes." : "Restart it so it loads the changes."));
         await RefreshAfterChangeAsync(item);
         await LoadSmrAsync(refreshAll: false);
     }
