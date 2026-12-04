@@ -241,8 +241,7 @@
 
                     <TextBlock Style="{StaticResource Header}" Text="Log files" Margin="0,22,0,6" />
                     <CheckBox Content="Show server login names in log files" IsChecked="{Binding LogLoginNamesDraft}" Margin="0,2,0,4" />
-                    <TextBlock Style="{StaticResource Hint}"
-                               Text="Off by default: the log files (sdmm.log and crash.log) write a server's address as sftp://&lt;login&gt;@host, so you can share them in a bug report. Turn this on only if you need to see which login was used. Passwords and tokens are never written either way." />
+                    <TextBlock Style="{StaticResource Hint}">Off by default: the log files (<Run Text="{x:Static core:Product.LogFileName}" /> and crash.log) write a server's address as sftp://&lt;login&gt;@host, so you can share them in a bug report. Turn this on only if you need to see which login was used. Passwords and tokens are never written either way.</TextBlock>
                 </StackPanel>
             </ScrollViewer>
 
@@ -276,7 +275,7 @@
                 <Border Height="1" Background="{StaticResource LineBrush}" Margin="0,16,0,10" />
                 <TextBlock Style="{StaticResource Header}" Text="Logs" />
                 <CheckBox Content="Keep a detailed log file (for troubleshooting)" IsChecked="{Binding VerboseLogging}" Margin="0,4,0,0" />
-                <TextBlock Style="{StaticResource Hint}">Records everything <Run Text="{x:Static core:Product.Short}" /> does: files it changes in your games and on servers, its own settings and cache files, changes to SMM's profiles, web requests and programs it starts, plus errors in full. It's saved as sdmm.log and kept under 5 MB by dropping the oldest lines first. Crashes are always saved to crash.log, whether or not this is on. Logs include folder paths and server addresses, never tokens or passwords.</TextBlock>
+                <TextBlock Style="{StaticResource Hint}">Records everything <Run Text="{x:Static core:Product.Short}" /> does: files it changes in your games and on servers, its own settings and cache files, changes to SMM's profiles, web requests and programs it starts, plus errors in full. It's saved as <Run Text="{x:Static core:Product.LogFileName}" /> and kept under 5 MB by dropping the oldest lines first. Crashes are always saved to crash.log, whether or not this is on. Logs include folder paths and server addresses, never tokens or passwords.</TextBlock>
                 <Grid Margin="0,0,0,8">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto" />

@@ -59,12 +59,12 @@ public sealed class InstallConfig
 }
 
 /// <summary>
-/// Settings, stored as sdmm.config.json in <see cref="DataDirectory"/> (%LOCALAPPDATA%\SatisfactoryDevModManager),
+/// Settings, stored as <see cref="Product.ConfigFileName"/> in <see cref="DataDirectory"/> (%LOCALAPPDATA%\<see cref="Product.Id"/>),
 /// wherever the exe is. The exe itself stays a single portable file; moving or re-downloading it keeps the settings.
 /// </summary>
 public sealed class AppConfig
 {
-    public const string FileName = "sdmm.config.json";
+    public const string FileName = Product.ConfigFileName;
 
     public int Schema { get; set; } = 1;
     public SourceConfig Sources { get; set; } = new();
@@ -97,14 +97,14 @@ public sealed class AppConfig
     public bool VirusTotalUpload { get; set; }
     /// <summary>The user's own VirusTotal API key, DPAPI-protected like the GitHub token.</summary>
     public string? ProtectedVirusTotalKey { get; set; }
-    /// <summary>Write the detailed log (sdmm.log next to this file). Off by default; crash.log is written regardless.</summary>
+    /// <summary>Write the detailed log (<see cref="Product.LogFileName"/> next to this file). Off by default; crash.log is written regardless.</summary>
     public bool VerboseLogging { get; set; }
     /// <summary>Write server login names in the log files. Off by default: they're replaced with "&lt;login&gt;" so logs can be shared.</summary>
     public bool LogLoginNames { get; set; }
     /// <summary>Branding variant (see Brand in the app).</summary>
     public bool Variant { get; set; }
 
-    /// <summary>Where settings and the default download cache live: %LOCALAPPDATA%\SatisfactoryDevModManager.</summary>
+    /// <summary>Where settings and the default download cache live: %LOCALAPPDATA%\<see cref="Product.Id"/>.</summary>
     public static string DataDirectory { get; } =
         System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Product.Id);
 

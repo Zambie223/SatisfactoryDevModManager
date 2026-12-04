@@ -4,11 +4,11 @@ using System.Text.RegularExpressions;
 namespace Sdmm.Core.Diagnostics;
 
 /// <summary>
-/// SDMM's two log files, both next to the settings file:
+/// The two log files, both next to the settings file:
 /// <list type="bullet">
 /// <item><b>crash.log</b>, always on: crashes (errors nothing else caught), with full details and the app version. It's
 /// only created when there is a crash. At most <see cref="CrashMaxBytes"/>.</item>
-/// <item><b>sdmm.log</b>, the detailed log, off by default (Settings → Storage): everything SDMM does to the machine and
+/// <item><b><see cref="Product.LogFileName"/></b>, the detailed log, off by default (Settings → Storage): everything the app does to the machine and
 /// the network (file and folder changes in games and on servers, its own settings and cache files, SMM profile edits,
 /// web requests, programs it starts) plus errors and crashes. At most <see cref="MaxBytes"/>.</item>
 /// </list>
@@ -16,13 +16,13 @@ namespace Sdmm.Core.Diagnostics;
 /// four fifths of the limit. Tokens and passwords are never written. Server login names are replaced with
 /// "&lt;login&gt;" unless <see cref="ShowLoginNames"/> is set (Settings → Security), and Windows user folders always are
 /// (yours becomes %USERPROFILE%, anyone else's X:\Users\&lt;user&gt;), since the folder name is usually a person's name.
-/// Everything is best effort: a log that can't be written never stops what SDMM is doing.
+/// Everything is best effort: a log that can't be written never stops what the app is doing.
 /// </summary>
 public static class FileLog
 {
     public const long MaxBytes = 5 * 1024 * 1024;
     public const long CrashMaxBytes = 1024 * 1024;
-    public const string FileName = "sdmm.log";
+    public const string FileName = Product.LogFileName;
     public const string CrashFileName = "crash.log";
 
     private static readonly object Gate = new();

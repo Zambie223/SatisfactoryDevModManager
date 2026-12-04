@@ -13,4 +13,8 @@ public static class Product
     public const string ExeName = "SatisfactoryDevModManager.exe";
     /// <summary>The command line tool's exe, updated together with the app when it sits next to it.</summary>
     public const string? CliExeName = "SatisfactoryDevModManager-cli.exe";
+    /// <summary>The settings file in the settings folder.</summary>
+    public const string ConfigFileName = "sdmm.config.json";
+    /// <summary>The detailed log in the settings folder.</summary>
+    public const string LogFileName = "sdmm.log";
 }

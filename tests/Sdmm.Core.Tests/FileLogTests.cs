@@ -30,7 +30,7 @@ public sealed class FileLogTests : IDisposable
 
         Assert.False(File.Exists(_tmp.Combine(FileLog.FileName)));
         var crash = File.ReadAllText(_tmp.Combine(FileLog.CrashFileName));
-        Assert.Contains("[crash] Boom (SDMM ", crash);
+        Assert.Contains($"[crash] Boom ({Product.Short} ", crash);
         Assert.Contains("System.InvalidOperationException: broken", crash);
     }
 
