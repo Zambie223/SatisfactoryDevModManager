@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Diagnostics;
 using System.IO;
 using System.Security.Cryptography;
@@ -10,11 +11,10 @@ namespace Sdmm.App;
 /// <summary>SDMM's own version and where its releases come from.</summary>
 public static class AppInfo
 {
-    // SDMM's own GitHub repo. Each release needs a tag v<version> matching <Version> in Directory.Build.props, and the
+    // The app's own GitHub repo (set in Sdmm.Core.Product). Each release needs a tag v<version> matching <Version> in Directory.Build.props, and the
     // single-file exe from `build.ps1 -Publish` attached with exactly this asset name.
     // The command line tool is updated with the app only when it's already next to it; it's never downloaded otherwise.
-    public static readonly UpdateSource UpdateSource = new("Zambie223", "SatisfactoryDevModManager", "SatisfactoryDevModManager.exe",
-        "SatisfactoryDevModManager-cli.exe");
+    public static readonly UpdateSource UpdateSource = new(Product.GitHubOwner, Product.GitHubRepo, Product.ExeName, Product.CliExeName);
 
     public static SemVersion Version { get; } = SemVersion.Parse(Sdmm.Core.Installing.Installer.ToolVersion);
 }
@@ -44,7 +44,7 @@ public static class AppUpdater
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
         {
-            reason = $"SDMM can't write to {dir}, so it can't replace itself.";
+            reason = $"{Product.Short} can't write to {dir}, so it can't replace itself.";
             return false;
         }
         reason = "";
@@ -72,16 +72,16 @@ public static class AppUpdater
             try
             {
                 if (update.CompanionAsset is not { } cliAsset)
-                    note = $"{update.Tag} has no {source.CompanionAssetName}, so the command line tool next to SDMM wasn't updated.";
+                    note = $"{update.Tag} has no {source.CompanionAssetName}, so the command line tool next to {Product.Short} wasn't updated.";
                 else
                 {
                     await ReplaceAsync(gh, source, update.Tag, cliAsset, cli, null, ct);
-                    note = $"The command line tool next to SDMM was updated to {update.Tag} too.";
+                    note = $"The command line tool next to {Product.Short} was updated to {update.Tag} too.";
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException or GitHubApiException or System.Net.Http.HttpRequestException)
             {
-                note = $"The command line tool next to SDMM couldn't be updated ({ex.Message}). Download it from the release page.";
+                note = $"The command line tool next to {Product.Short} couldn't be updated ({ex.Message}). Download it from the release page.";
             }
             Sdmm.Core.Diagnostics.FileLog.Write("update", note);
         }

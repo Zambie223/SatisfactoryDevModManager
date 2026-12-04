@@ -94,7 +94,7 @@ public static class ServerSync
             if (f.Owner != ModOwner.Sdmm)
             {
                 items.Add(Item(t.ModReference, t, f, SyncStatus.ManagedElsewhere,
-                    $"{why} The copy on {followName} is {OwnerText(f.Owner)}, so SDMM won't change it; update it where it was installed."));
+                    $"{why} The copy on {followName} is {OwnerText(f.Owner)}, so {Product.Short} won't change it; update it where it was installed."));
                 continue;
             }
             items.Add(Need(t, f));
@@ -202,7 +202,7 @@ public static class ServerSync
     private static string OwnerText(ModOwner owner) => owner switch
     {
         ModOwner.Smm => "managed by SMM",
-        ModOwner.Sdmm => "an SDMM dev build",
-        _ => "installed outside SDMM",
+        ModOwner.Sdmm => $"an {Product.Short} dev build",
+        _ => $"installed outside {Product.Short}",
     };
 }

@@ -58,7 +58,7 @@ public sealed class VirusTotalClient : IVirusTotal, IDisposable
         MinSpacing = minSpacing ?? DefaultSpacing;
         _http = new HttpClient(new Diagnostics.LoggingHandler(handler ?? new HttpClientHandler())) { BaseAddress = BaseUri, Timeout = TimeSpan.FromMinutes(10) };
         _http.DefaultRequestHeaders.Add("x-apikey", apiKey.Trim());
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SatisfactoryDevModManager", Installing.Installer.ToolVersion));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(Product.Id, Installing.Installer.ToolVersion));
     }
 
     public void Dispose() => _http.Dispose();

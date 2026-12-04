@@ -106,7 +106,7 @@ public sealed class AppConfig
 
     /// <summary>Where settings and the default download cache live: %LOCALAPPDATA%\SatisfactoryDevModManager.</summary>
     public static string DataDirectory { get; } =
-        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SatisfactoryDevModManager");
+        System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Product.Id);
 
     public static string DefaultPath => System.IO.Path.Combine(DataDirectory, FileName);
 

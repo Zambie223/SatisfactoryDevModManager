@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.ComponentModel;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -44,8 +45,8 @@ public sealed class Brand : INotifyPropertyChanged
             if (res[prefix + key] is Brush b) res[key] = b;
     }
 
-    public string Name => _variant ? "Satisfactory Black Market" : "Satisfactory Dev Mod Manager";
-    public string Short => _variant ? "SBM" : "SDMM";
+    public string Name => _variant ? "Satisfactory Black Market" : Product.Name;
+    public string Short => _variant ? "SBM" : Product.Short;
     public string CheckUpdatesText => $"Check for {Short} updates";
     public ImageSource Icon => _variant ? VariantIcon : SdmmIcon;
     public ImageSource Logo => _variant ? VariantLogo : SdmmLogo;

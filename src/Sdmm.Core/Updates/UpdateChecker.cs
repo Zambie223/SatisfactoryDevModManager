@@ -41,7 +41,7 @@ public static class UpdateChecker
         catch (GitHubApiException ex) when (ex.StatusCode == 404)
         {
             return new UpdateCheckResult(UpdateCheckStatus.SourceNotFound, null,
-                $"No SDMM releases found at {source.Owner}/{source.Repo} yet.");
+                $"No {Product.Short} releases found at {source.Owner}/{source.Repo} yet.");
         }
 
         var best = releases
@@ -53,11 +53,11 @@ public static class UpdateChecker
             .FirstOrDefault();
 
         if (best.Release is null)
-            return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, $"SDMM {current} is up to date.");
+            return new UpdateCheckResult(UpdateCheckStatus.UpToDate, null, $"{Product.Short} {current} is up to date.");
 
         var update = new AvailableUpdate(best.Version!, best.Release.TagName, best.Release.Prerelease,
             string.IsNullOrWhiteSpace(best.Release.Body) ? null : best.Release.Body.Trim(), best.Release.HtmlUrl, best.Asset!,
             source.CompanionAssetName is { } companion ? best.Release.Assets.FirstOrDefault(a => a.Name.Equals(companion, StringComparison.OrdinalIgnoreCase)) : null);
-        return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, update, $"SDMM {update.Version} is available (you have {current}).");
+        return new UpdateCheckResult(UpdateCheckStatus.UpdateAvailable, update, $"{Product.Short} {update.Version} is available (you have {current}).");
     }
 }

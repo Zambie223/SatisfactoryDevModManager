@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Collections.Specialized;
 using System.Windows;
 using Sdmm.App.ViewModels;
@@ -61,7 +62,7 @@ public partial class MainWindow : Window, IDialogs
         Closing += (_, e) =>
         {
             if (_vm.IsBusy && !_vm.ClosingForUpdate && MessageBox.Show(this,
-                    $"{_vm.Status}{Environment.NewLine}{Environment.NewLine}Something is still running. Closing now can leave a mod half-installed; SDMM tidies that up the next time it installs. Close anyway?",
+                    $"{_vm.Status}{Environment.NewLine}{Environment.NewLine}Something is still running. Closing now can leave a mod half-installed; {Product.Short} tidies that up the next time it installs. Close anyway?",
                     Brand.Current.Name, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
                 e.Cancel = true;
         };

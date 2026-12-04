@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -125,12 +126,12 @@ public partial class SettingsWindow : Window
             if (MessageBox.Show(this,
                     "Psst… you found the Satisfactory Black Market. Before you go in, here's what's different. " +
                     "None of it is documented or supported, so only switch it on if you understand it:\n\n" +
-                    "• Take over: SDMM can take over mods that SMM, your host or a hand copy installed, and manage them itself. " +
-                    "That deliberately sets aside SDMM's usual rule of never touching other tools' mods.\n\n" +
+                    $"• Take over: {Product.Short} can take over mods that SMM, your host or a hand copy installed, and manage them itself. " +
+                    $"That deliberately sets aside {Product.Short}'s usual rule of never touching other tools' mods.\n\n" +
                     "• SMM's settings get edited: taking a mod over removes it from your SMM profiles, and handing it back " +
                     "adds it again (profiles.json is backed up first, and SMM must be closed).\n\n" +
                     "• Installs from SMR (ficsit.app): search, install and update published mods with their dependencies, as SMM " +
-                    "does, including in modpacks, server sync and missing dependencies. SDMM's dependency resolver is simpler than " +
+                    $"does, including in modpacks, server sync and missing dependencies. {Product.Short}'s dependency resolver is simpler than " +
                     "SMM's and can refuse where SMM would find a way.\n\n" +
                     "• Every mod installed in a game or server is listed, not only the ones from your sources.\n\n" +
                     "Each of these still asks before it changes anything. To leave, do the same thing again.\n\nGo in?",
@@ -149,7 +150,7 @@ public partial class SettingsWindow : Window
                 options.Add(("Hand them back first", $"Gives {Names(back)} back to SMM or the host, then switches. Each hand-back still asks first."));
             options.Add(("Switch anyway", "They stay as they are. Come back here whenever you need to update or hand them back."));
             var choice = new ChoiceWindow("Leaving the Black Market",
-                $"In '{_vm.ListedInstallName}', {managed.Count} mod{(managed.Count == 1 ? " is" : "s are")} managed by SDMM because of the Black Market: {Names(managed)}.\n\n" +
+                $"In '{_vm.ListedInstallName}', {managed.Count} mod{(managed.Count == 1 ? " is" : "s are")} managed by {Product.Short} because of the Black Market: {Names(managed)}.\n\n" +
                 "Back in the Dev Mod Manager they keep working and can be removed, but only the Black Market can update them from SMR " +
                 "or hand them back to SMM or the host. SMM leaves them alone until they're handed back." +
                 (_vm.Installs.Count > 1 ? "\n\nOnly the game or server shown in the list was checked." : ""),

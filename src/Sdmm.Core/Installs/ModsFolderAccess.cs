@@ -20,7 +20,7 @@ public static class ModsFolderAccess
         try
         {
             fs.CreateDirectory(staged);
-            fs.WriteAllText(InstallPaths.Combine(staged, "probe.txt"), "SDMM checks it can change mods here; safe to delete.");
+            fs.WriteAllText(InstallPaths.Combine(staged, "probe.txt"), $"{Product.Short} checks it can change mods here; safe to delete.");
             fs.MoveDirectory(staged, probe);
             fs.DeleteDirectory(probe);
             // Don't leave the staging folder behind if the check created it.

@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -21,7 +22,7 @@ public partial class App : Application
             version: Sdmm.Core.Installing.Installer.ToolVersion);
         AppDomain.CurrentDomain.UnhandledException += (_, a) =>
         {
-            if (a.ExceptionObject is Exception ex) Sdmm.Core.Diagnostics.FileLog.WriteCrash("Unhandled error (SDMM is closing)", ex);
+            if (a.ExceptionObject is Exception ex) Sdmm.Core.Diagnostics.FileLog.WriteCrash($"Unhandled error ({Product.Short} is closing)", ex);
         };
         TaskScheduler.UnobservedTaskException += (_, a) =>
         {
@@ -29,8 +30,8 @@ public partial class App : Application
             a.SetObserved();
         };
         var key = InstanceKey(e.Args);
-        _instance = new Mutex(initiallyOwned: true, @"Local\SDMM-" + key, out bool first);
-        _wakeUp = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\SDMM-show-" + key);
+        _instance = new Mutex(initiallyOwned: true, $@"Local\{Product.Short}-" + key, out bool first);
+        _wakeUp = new EventWaitHandle(false, EventResetMode.AutoReset, $@"Local\{Product.Short}-show-" + key);
         // Started by the self-updater while the old copy is still closing: wait for it rather than give way.
         if (!first && e.Args.Contains(AfterUpdateArg))
         {
@@ -56,7 +57,7 @@ public partial class App : Application
                     if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
                     window.Activate();
                 });
-        }) { IsBackground = true, Name = "SDMM single instance" }.Start();
+        }) { IsBackground = true, Name = $"{Product.Short} single instance" }.Start();
     }
 
     protected override void OnExit(ExitEventArgs e)

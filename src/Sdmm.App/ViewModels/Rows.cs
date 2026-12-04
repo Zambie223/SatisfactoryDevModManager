@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Sdmm.Core.Config;
 using Sdmm.Core.Discovery;
@@ -230,10 +231,10 @@ public sealed partial class ModRow : ObservableObject
         null => "",
         { Owner: ModOwner.Smm } => "Installed by SMM",
         { Owner: ModOwner.Unmanaged } => OnServer ? "Installed by the host or by hand" : "Installed by hand",
-        { Marker: { IsAdoptedCopy: true } } => Variant ? "Managed by SDMM (taken over)" : "Managed by SDMM",
-        _ when IsFromSmr => Variant ? "Installed by SDMM from SMR" : "Managed by SDMM",
-        { Marker.SourceRepo: null } => "Installed by SDMM from a zip",
-        _ => "Installed by SDMM from GitHub",
+        { Marker: { IsAdoptedCopy: true } } => Variant ? $"Managed by {Product.Short} (taken over)" : $"Managed by {Product.Short}",
+        _ when IsFromSmr => Variant ? $"Installed by {Product.Short} from SMR" : $"Managed by {Product.Short}",
+        { Marker.SourceRepo: null } => $"Installed by {Product.Short} from a zip",
+        _ => $"Installed by {Product.Short} from GitHub",
     };
 
     /// <summary>
@@ -250,7 +251,7 @@ public sealed partial class ModRow : ObservableObject
         { Owner: ModOwner.Sdmm, Marker: { IsAdoptedCopy: true, AdoptedFrom: { } from } } m when Variant =>
             $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (taken over from {(from == SdmmMarker.AdoptedFromSmm ? "SMM" : OnServer ? "the host or a hand copy" : "a hand copy")})",
         { Owner: ModOwner.Sdmm } m when Variant && IsFromSmr => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (SMR)",
-        { Owner: ModOwner.Sdmm } m when HasVariantOrigin => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (SDMM)",
+        { Owner: ModOwner.Sdmm } m when HasVariantOrigin => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  ({Product.Short})",
         { Owner: ModOwner.Sdmm } m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (dev{(m.Marker?.SourceTag is { } t ? ", " + t : "")})",
         { Owner: ModOwner.Smm } m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (SMM)",
         var m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (manual)",
@@ -282,7 +283,7 @@ public sealed partial class ModRow : ObservableObject
     public string StateText => State switch
     {
         ModState.ManagedBySmm => "Managed by SMM",
-        ModState.Manual => OnServer ? "Installed by the host or by hand" : "Installed outside SDMM",
+        ModState.Manual => OnServer ? "Installed by the host or by hand" : $"Installed outside {Product.Short}",
         ModState.NotInstalled => "Not installed",
         ModState.NoBuilds => "No builds for this platform",
         ModState.UpdateAvailable => IsFromSmr ? $"Update available on SMR: {SmrUpdateVersion}" : $"Update available: {Latest?.Build.Tag}",
@@ -295,13 +296,13 @@ public sealed partial class ModRow : ObservableObject
     {
         // Where takeovers are available, installing over another tool's copy is offered (and asked about) instead.
         ModState.ManagedBySmm or ModState.Manual when Variant =>
-            $"{(State == ModState.ManagedBySmm ? "SMM" : OnServer ? "The host or a hand copy" : "A hand copy")} installed this mod. Installing a dev build or an SMR release here takes it over first; SDMM asks before changing anything.",
+            $"{(State == ModState.ManagedBySmm ? "SMM" : OnServer ? "The host or a hand copy" : "A hand copy")} installed this mod. Installing a dev build or an SMR release here takes it over first; {Product.Short} asks before changing anything.",
         ModState.ManagedBySmm => OnServer
-            ? "SMM installed this mod on the server, so SDMM won't change it. Update or remove it in SMM; to test a dev build here, remove it from the server's SMM profile first."
-            : "SMM installed this mod, so SDMM won't change it. To test a dev build, remove it from your SMM profile and apply in SMM, then install it here.",
+            ? $"SMM installed this mod on the server, so {Product.Short} won't change it. Update or remove it in SMM; to test a dev build here, remove it from the server's SMM profile first."
+            : $"SMM installed this mod, so {Product.Short} won't change it. To test a dev build, remove it from your SMM profile and apply in SMM, then install it here.",
         ModState.Manual => OnServer
-            ? "This mod wasn't installed by SDMM or SMM: most likely your host's own mod tool, or someone copied it in by hand. SDMM won't change it; update or remove it where it was installed (for a host's tool, in the host's panel)."
-            : "This mod wasn't installed by SDMM or SMM (it was copied in by hand or by another tool), so SDMM won't change it. Delete its folder yourself if you want SDMM to manage it.",
+            ? $"This mod wasn't installed by {Product.Short} or SMM: most likely your host's own mod tool, or someone copied it in by hand. {Product.Short} won't change it; update or remove it where it was installed (for a host's tool, in the host's panel)."
+            : $"This mod wasn't installed by {Product.Short} or SMM (it was copied in by hand or by another tool), so {Product.Short} won't change it. Delete its folder yourself if you want {Product.Short} to manage it.",
         ModState.NoBuilds => "No release has a build for this install's platform" + (Discovered is null ? " (it is no longer in your sources)." : "."),
         _ => "",
     };
@@ -312,7 +313,7 @@ public sealed partial class ModRow : ObservableObject
     public string OwnerBadge => Installed?.Owner switch
     {
         null => "",
-        ModOwner.Sdmm => !HasVariantOrigin ? "SDMM dev" : !Variant ? "SDMM" : IsFromSmr ? "SMR" : "Taken over",
+        ModOwner.Sdmm => !HasVariantOrigin ? $"{Product.Short} dev" : !Variant ? $"{Product.Short}" : IsFromSmr ? "SMR" : "Taken over",
         ModOwner.Smm => "SMM",
         _ => OnServer ? "Host / manual" : "Manual",
     };
@@ -327,10 +328,10 @@ public sealed partial class ModRow : ObservableObject
 
     public string OwnerBadgeTip => Installed?.Owner switch
     {
-        ModOwner.Sdmm => "Managed by SDMM (marked with .sdmm.json); SDMM can update or remove it." + OriginNote,
+        ModOwner.Sdmm => $"Managed by {Product.Short} (marked with .sdmm.json); {Product.Short} can update or remove it." + OriginNote,
         ModOwner.Smm => "Installed by SMM (marked with .smm); manage it in SMM.",
         null => "",
-        _ => OnServer ? "Installed by your host's mod tool or by hand; SDMM leaves it alone." : "Installed by hand or by another tool; SDMM leaves it alone.",
+        _ => OnServer ? $"Installed by your host's mod tool or by hand; {Product.Short} leaves it alone." : $"Installed by hand or by another tool; {Product.Short} leaves it alone.",
     };
 
     /// <summary>
@@ -394,8 +395,8 @@ public sealed partial class ModRow : ObservableObject
     {
         ModOwner.Smm or ModOwner.Unmanaged when Variant && SelectedBuild?.Build.Version is not null =>
             $"{ActionText}: takes it over from {(Installed.Owner == ModOwner.Smm ? "SMM" : OnServer ? "the host or a hand copy" : "a hand copy")} first (asks before changing anything).",
-        ModOwner.Smm => "Managed by SMM: SDMM won't install over it. Change it in SMM.",
-        ModOwner.Unmanaged => OnServer ? "Installed by the host or by hand: SDMM won't install over it." : "Installed outside SDMM: SDMM won't install over it.",
+        ModOwner.Smm => $"Managed by SMM: {Product.Short} won't install over it. Change it in SMM.",
+        ModOwner.Unmanaged => OnServer ? $"Installed by the host or by hand: {Product.Short} won't install over it." : $"Installed outside {Product.Short}: {Product.Short} won't install over it.",
         _ when SelectedBuild?.Build.Version is null => "No build for this platform to install.",
         _ => $"{ActionText} ({(SelectedBuild!.Build.IsImported ? "an imported zip" : "dev build from " + SelectedBuild.Build.RepoFullName)})",
     };
@@ -405,7 +406,7 @@ public sealed partial class ModRow : ObservableObject
         null => "Not installed",
         ModOwner.Sdmm => "Remove this dev build",
         ModOwner.Smm => "Managed by SMM: remove it in SMM.",
-        _ => "Installed outside SDMM: SDMM won't delete it.",
+        _ => $"Installed outside {Product.Short}: {Product.Short} won't delete it.",
     };
 
     /// <summary>
@@ -449,8 +450,8 @@ public sealed partial class ModRow : ObservableObject
         ?? (Discovered is null
                 ? Installed?.Owner == ModOwner.Sdmm
                     ? HasVariantOrigin
-                        ? Variant && Installed.Marker?.IsAdoptedCopy == true ? "Taken over by SDMM; not in your GitHub sources." : "Managed by SDMM; not in your GitHub sources."
-                        : "Installed by SDMM; no longer in your GitHub sources."
+                        ? Variant && Installed.Marker?.IsAdoptedCopy == true ? $"Taken over by {Product.Short}; not in your GitHub sources." : $"Managed by {Product.Short}; not in your GitHub sources."
+                        : $"Installed by {Product.Short}; no longer in your GitHub sources."
                     : "Not in your GitHub sources."
             : Discovered.Builds.All(b => b.IsImported) ? "Added from a zip with Install from zip; not in your GitHub sources."
             : "No description.");
@@ -517,8 +518,8 @@ public sealed partial class ModRow : ObservableObject
     public string HandBackTip => HandBackTo switch
     {
         HandBackKind.Smm => "Give this mod back to SMM: it's added to your SMM profile and gets SMM's marker again. Asks first.",
-        HandBackKind.Release => "SDMM took this mod over from " + (OnServer ? "the host (or a hand copy)" : "a hand copy") +
-                                ". This removes SDMM's marker, so it's left exactly as unmanaged as before. The files aren't changed. Asks first.",
+        HandBackKind.Release => $"{Product.Short} took this mod over from " + (OnServer ? "the host (or a hand copy)" : "a hand copy") +
+                                $". This removes {Product.Short}'s marker, so it's left exactly as unmanaged as before. The files aren't changed. Asks first.",
         _ => "",
     };
 
@@ -610,7 +611,7 @@ public sealed partial class ModRow : ObservableObject
                 return pinned == InstalledSemVer ? $"Reinstall {pinned} from SMR" : $"Switch to {pinned} from SMR";
             }
             if (!Variant && Installed is { Owner: ModOwner.Smm }) return "Managed by SMM";
-            if (!Variant && Installed is { Owner: ModOwner.Unmanaged }) return OnServer ? "Installed by the host or by hand" : "Installed outside SDMM";
+            if (!Variant && Installed is { Owner: ModOwner.Unmanaged }) return OnServer ? "Installed by the host or by hand" : $"Installed outside {Product.Short}";
             var v = SelectedBuild?.Build.Version;
             var iv = InstalledSemVer;
             // Where SMR is the other choice, say which source this is.

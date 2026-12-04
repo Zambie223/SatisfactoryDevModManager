@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text.Json;
@@ -271,7 +272,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (FromGitHub) chips.Add(new("From GitHub", nameof(FromGitHub)));
             if (FromZip) chips.Add(new("From imported zips", nameof(FromZip)));
             if (FromSmr && Brand.Current.IsVariant) chips.Add(new("On SMR", nameof(FromSmr)));
-            if (BySdmm) chips.Add(new("Installed by SDMM", nameof(BySdmm)));
+            if (BySdmm) chips.Add(new($"Installed by {Product.Short}", nameof(BySdmm)));
             if (BySmm) chips.Add(new("Installed by SMM", nameof(BySmm)));
             if (ByOther) chips.Add(new("Installed by the host or by hand", nameof(ByOther)));
             if (OnlyUpdates) chips.Add(new("Updates available", nameof(OnlyUpdates)));
@@ -659,8 +660,8 @@ public sealed partial class MainViewModel : ObservableObject
         var name = item is null ? "the server" : $"'{item.Name}'";
         Log($"{(item?.Name ?? "Server")}: refused a change, probably because it's running ({serverSaid}).");
         return _dialogs.Choose("Server is probably running",
-            $"SDMM can't change the mod files on {name} right now. That almost always means the server is running: hosted servers lock their files while the game server runs.\n\n" +
-            "Stop the server in your host's panel and wait until it shows as stopped, then try again. Start it again when you're done in SDMM.\n\n" +
+            $"{Product.Short} can't change the mod files on {name} right now. That almost always means the server is running: hosted servers lock their files while the game server runs.\n\n" +
+            $"Stop the server in your host's panel and wait until it shows as stopped, then try again. Start it again when you're done in {Product.Short}.\n\n" +
             $"(The server said: {serverSaid})",
             [("Try again", "The server is stopped now. Check again and carry on.")]) == 0;
     }
@@ -753,7 +754,7 @@ public sealed partial class MainViewModel : ObservableObject
         SaveConfig();
         if (added == 0 && !HasLocalInstalls)
             _dialogs.Info("No game found",
-                "SDMM couldn't find Satisfactory in your Steam libraries, Epic Games or SMM's install list.\n\n" +
+                $"{Product.Short} couldn't find Satisfactory in your Steam libraries, Epic Games or SMM's install list.\n\n" +
                 "Add it under Settings → Games & servers → Add game folder… (the folder that contains FactoryGame).");
     }
 
@@ -766,7 +767,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (HasSources) return;
         Log("No GitHub sources configured yet.");
         if (_dialogs.Confirm("Add mod sources",
-                "SDMM doesn't know where to look for mods yet, so the list stays empty.\n\n" +
+                $"{Product.Short} doesn't know where to look for mods yet, so the list stays empty.\n\n" +
                 "It finds dev builds in the GitHub releases of the users, organizations or repos you add under " +
                 "Settings → Mod sources (for example your own GitHub name and your friends').\n\nOpen Mod sources now?"))
             _dialogs.ShowSources();
@@ -1177,7 +1178,7 @@ public sealed partial class MainViewModel : ObservableObject
             : !IsServerMode && !HasLocalInstalls ? (EmptyStateKind.NoInstall,
                 "No game installation is set up yet. Auto-detect finds Steam and Epic installs, or add the folder yourself.", "Games & servers…")
             : !HasSources ? (EmptyStateKind.NoSources,
-                "No mod sources yet. SDMM lists the dev builds it finds in the GitHub releases of the users, organizations or repos you add under Settings → Mod sources.", "Add sources…")
+                $"No mod sources yet. {Product.Short} lists the dev builds it finds in the GitHub releases of the users, organizations or repos you add under Settings → Mod sources.", "Add sources…")
             : (EmptyStateKind.NoMods,
                 "No mods found. Click Check for new mod builds, or check that your sources publish releases with Alpakit zips (<Mod>-Windows.zip and so on).", "");
     }
@@ -1427,7 +1428,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (manual)
             {
                 var msg = result.Status == Sdmm.Core.Updates.UpdateCheckStatus.SourceNotFound
-                    ? result.Message + "\n\nSDMM's release page isn't published yet, so there's nothing to check against."
+                    ? result.Message + $"\n\n{Product.Short}'s release page isn't published yet, so there's nothing to check against."
                     : result.Message;
                 _dialogs.Info("Check for updates", msg);
             }
@@ -1447,13 +1448,13 @@ public sealed partial class MainViewModel : ObservableObject
             case UpdateChoice.SkipVersion:
                 _config.SkippedUpdateTag = update.Tag;
                 SaveConfig();
-                Log($"Skipping SDMM {update.Tag}. A newer release will still be offered.");
+                Log($"Skipping {Product.Short} {update.Tag}. A newer release will still be offered.");
                 break;
             case UpdateChoice.UpdateNow when !canSelfUpdate:
                 OpenUrl(update.HtmlUrl ?? AppInfo.UpdateSource.ReleasesUrl);
                 break;
             case UpdateChoice.UpdateNow:
-                await RunBusy($"Downloading SDMM {update.Tag}…", async () =>
+                await RunBusy($"Downloading {Product.Short} {update.Tag}…", async () =>
                 {
                     using var gh = CreateGitHub();
                     if (await AppUpdater.ApplyAsync(gh, AppInfo.UpdateSource, update) is { } cliNote) Log(cliNote);
@@ -1521,7 +1522,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (cant.Count > 0)
         {
             if (text.Length > 0) text.Append("\n\n");
-            text.Append(github.Count + smr.Count > 0 ? "These can't be installed from here:\n" : "SDMM can't install these:\n");
+            text.Append(github.Count + smr.Count > 0 ? "These can't be installed from here:\n" : $"{Product.Short} can't install these:\n");
             foreach (var f in cant) text.Append($"\n• {f.Need.Describe()}: {f.WhyNot}");
         }
         if (github.Count + smr.Count == 0)
@@ -2479,7 +2480,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
         var pick = _dialogs.Choose($"Use '{pack.Name}' for '{item.Name}'",
-            $"'{item.Name}' will follow the modpack '{pack.Name}': mods you install, update or remove here in SDMM update the modpack too.",
+            $"'{item.Name}' will follow the modpack '{pack.Name}': mods you install, update or remove here in {Product.Short} update the modpack too.",
             [
                 ("Apply it now", "Install, update and remove mods so this game or server matches the modpack. Shows every change first."),
                 ("Just follow it", "Leave the mods as they are. Any differences are pointed out, with a choice to update the modpack or apply it."),
@@ -2620,7 +2621,7 @@ public sealed partial class MainViewModel : ObservableObject
         var pick = _dialogs.Choose("Repos that aren't in your sources",
             $"This modpack has mods from GitHub {(repos.Count == 1 ? "a repo that isn't" : "repos that aren't")} in your mod sources:\n\n" +
             string.Join("\n", repos.Select(r => "• " + r)) +
-            "\n\nSDMM can only install those mods after adding them. A private repo also needs a GitHub token that can see it (Settings → Mod sources).",
+            $"\n\n{Product.Short} can only install those mods after adding them. A private repo also needs a GitHub token that can see it (Settings → Mod sources).",
             [
                 ("Add to my sources", "Adds them under Settings → Mod sources, so their releases are read like your other sources."),
                 (continueLabel, continueDetail),
@@ -3099,7 +3100,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         if (plan.TakeOver.Count > 0)
             text.Append($"\n\n{string.Join(", ", plan.TakeOver)} {(plan.TakeOver.Count == 1 ? "is" : "are")} currently managed by SMM or installed by hand; " +
-                        "SDMM takes " + (plan.TakeOver.Count == 1 ? "it" : "them") + " over first" +
+                        $"{Product.Short} takes " + (plan.TakeOver.Count == 1 ? "it" : "them") + " over first" +
                         (profiles.Count > 0 ? $" and removes {(plan.TakeOver.Count == 1 ? "it" : "them")} from your SMM profiles ({string.Join(", ", profiles)}; profiles.json is backed up)." : "."));
         if (item.IsServer) text.Append("\n\n" + ServerNote(item));
         if (DiskSpaceWarning(item, bytes) is { } space) text.Append("\n\n" + space);
@@ -3163,12 +3164,12 @@ public sealed partial class MainViewModel : ObservableObject
         {
             var others = all.Except(mine).Select(r => r.ModReference).ToList();
             var choice = _dialogs.Choose("Take over all",
-                $"{all.Count} mods here are managed by SMM, the host or a hand copy. Which should SDMM take over?",
+                $"{all.Count} mods here are managed by SMM, the host or a hand copy. Which should {Product.Short} take over?",
                 [
                     ($"Only mods in your sources ({mine.Count})",
                      "The mods you also get from your GitHub sources or imported zips: " + string.Join(", ", mine.Select(r => r.ModReference)) + ". Everything else stays with its manager."),
                     ($"Every mod here ({all.Count})",
-                     "Also the mods only another manager installed: " + string.Join(", ", others) + ". SDMM then installs and updates them from SMR."),
+                     "Also the mods only another manager installed: " + string.Join(", ", others) + $". {Product.Short} then installs and updates them from SMR."),
                 ]);
             if (choice is null) return;
             if (choice == 0) all = mine;
@@ -3259,7 +3260,7 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 Log("SMM profiles not changed: " + ex.Message);
                 _dialogs.Error("SMM profiles not changed",
-                    $"{ex.Message}\n\nThe mods are managed by SDMM now, but SMM may put its version back. Use Remove from SMM profiles on the mod once that's fixed.");
+                    $"{ex.Message}\n\nThe mods are managed by {Product.Short} now, but SMM may put its version back. Use Remove from SMM profiles on the mod once that's fixed.");
                 _smm = SmmState.Load(_config.SmmDirectory);
                 return [];
             }
@@ -3363,10 +3364,10 @@ public sealed partial class MainViewModel : ObservableObject
         var updated = rows.Where(r => r.Installed?.Marker is { } m && m.Sha256 != SdmmMarker.AdoptedSha256).Select(r => r.ModReference).ToList();
         var text = new System.Text.StringBuilder(
             $"Hand {names} back to {(item.IsServer ? "the host" : "being hand-installed")}?\n\n" +
-            "SDMM stops managing " + (rows.Count == 1 ? "it" : "them") + ": its marker is removed and the files stay as they are, so " +
+            $"{Product.Short} stops managing " + (rows.Count == 1 ? "it" : "them") + ": its marker is removed and the files stay as they are, so " +
             (item.IsServer ? "your host's panel (or whoever installed " + (rows.Count == 1 ? "it" : "them") + ") is in charge again." : "it's a hand-installed mod again."));
         if (updated.Count > 0)
-            text.Append($"\n\nSDMM updated {string.Join(", ", updated)} since taking {(updated.Count == 1 ? "it" : "them")} over, so that's the version left behind, not the one the host installed.");
+            text.Append($"\n\n{Product.Short} updated {string.Join(", ", updated)} since taking {(updated.Count == 1 ? "it" : "them")} over, so that's the version left behind, not the one the host installed.");
         if (moreToSmm > 0) text.Append($"\n\n{moreToSmm} other mod{(moreToSmm == 1 ? " goes" : "s go")} back to SMM next; that's asked separately.");
         if (!_dialogs.Confirm(item.IsServer ? "Hand back to the host" : "Stop managing", text.ToString())) return;
 
@@ -3443,9 +3444,9 @@ public sealed partial class MainViewModel : ObservableObject
         var profilesUsed = entries.Values.SelectMany(e => e.Select(x => x.Profile)).Distinct().ToList();
         var text = new System.Text.StringBuilder($"Hand {(rows.Count == 1 ? rows[0].ModReference : $"{rows.Count} mods")} back to SMM?\n\n");
         text.Append($"SMM manages {(rows.Count == 1 ? "it" : "them")} from then on: {(rows.Count == 1 ? "it's" : "they're")} added to your SMM profile{(profilesUsed.Count == 1 ? "" : "s")} {string.Join(", ", profilesUsed)} " +
-                    "(profiles.json is backed up first), and SDMM's folder marker is swapped for SMM's. The files aren't changed.");
+                    $"(profiles.json is backed up first), and {Product.Short}'s folder marker is swapped for SMM's. The files aren't changed.");
         if (updates.Updates.Count > 0)
-            text.Append("\n\nFirst, SDMM updates these to the newest SMR release your SMM profile allows (SMM would do the same on its next apply):\n" +
+            text.Append($"\n\nFirst, {Product.Short} updates these to the newest SMR release your SMM profile allows (SMM would do the same on its next apply):\n" +
                         string.Join("\n", updates.Updates.Select(v =>
                         {
                             var current = installed.FirstOrDefault(m => m.ModReference.Equals(v.ModReference, StringComparison.OrdinalIgnoreCase));
@@ -3456,7 +3457,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (devBuilds.Count > 0)
             text.Append($"\n\nDev builds: {string.Join(", ", devBuilds)}. SMM replaces {(devBuilds.Count == 1 ? "it" : "them")} with the published SMR version the next time it applies the profile.");
         if (deps.Count > 0)
-            text.Append($"\n\nSMM also installs what {(rows.Count == 1 ? "it needs" : "they need")}, so it will replace SDMM's copies of {string.Join(", ", deps)} too. Hand those back as well to keep things tidy.");
+            text.Append($"\n\nSMM also installs what {(rows.Count == 1 ? "it needs" : "they need")}, so it will replace {Product.Short}'s copies of {string.Join(", ", deps)} too. Hand those back as well to keep things tidy.");
         if (!_dialogs.Confirm("Hand back to SMM", text.ToString())) return;
 
         if (updates.Updates.Count > 0)
@@ -3577,12 +3578,12 @@ public sealed partial class MainViewModel : ObservableObject
         string it = mods.Count == 1 ? "it" : "them";
         var text = new System.Text.StringBuilder();
         if (owned.Count > 0)
-            text.Append($"{string.Join(", ", owned)} {(owned.Count == 1 ? "was" : "were")} installed by SMM{(item.IsServer ? ", the host" : "")} or by hand. SDMM takes {(owned.Count == 1 ? "it" : "them")} over first, then installs.\n\n");
+            text.Append($"{string.Join(", ", owned)} {(owned.Count == 1 ? "was" : "were")} installed by SMM{(item.IsServer ? ", the host" : "")} or by hand. {Product.Short} takes {(owned.Count == 1 ? "it" : "them")} over first, then installs.\n\n");
         if (mods.Count > 0)
             text.Append($"{string.Join(", ", mods)} {(mods.Count == 1 ? "is" : "are")} in SMM's hands for '{item.Name}'. ");
         if (mods.Count > 0) text.Append(profiles.Count > 0
-            ? $"After installing, SDMM manages {it} and takes {it} out of your SMM profiles ({string.Join(", ", profiles)}; profiles.json is backed up), so SMM doesn't put its own copy back."
-            : $"After installing, SDMM manages {it} and clears {it} from SMM's lockfile here.");
+            ? $"After installing, {Product.Short} manages {it} and takes {it} out of your SMM profiles ({string.Join(", ", profiles)}; profiles.json is backed up), so SMM doesn't put its own copy back."
+            : $"After installing, {Product.Short} manages {it} and clears {it} from SMM's lockfile here.");
         if (held.Count > 0)
             text.Append("\n\n" + string.Join("\n", held.Select(h => $"• {h.Mod} is also required by {string.Join(", ", h.NeededBy)} in your SMM profile, so SMM will put its copy back on its next apply unless you remove that too.")));
         text.Append("\n\nContinue?");
@@ -3649,9 +3650,9 @@ public sealed partial class MainViewModel : ObservableObject
         var text = new System.Text.StringBuilder();
         text.Append($"Take over {list} on '{item.Name}'?\n\n");
         bool one = rows.Count == 1;
-        text.Append($"SDMM will manage {(one ? "it" : "them")} from now on: it can update {(one ? "it to a dev build" : "them to dev builds")} or remove {(one ? "it" : "them")}. " +
-                    "The mod files aren't changed; SDMM adds its own marker" + (anySmm ? " and removes SMM's (SDMM keeps a copy of it)." : ".") + "\n\n");
-        text.Append("This skips the protection SDMM normally keeps around other tools' mods:\n");
+        text.Append($"{Product.Short} will manage {(one ? "it" : "them")} from now on: it can update {(one ? "it to a dev build" : "them to dev builds")} or remove {(one ? "it" : "them")}. " +
+                    $"The mod files aren't changed; {Product.Short} adds its own marker" + (anySmm ? $" and removes SMM's ({Product.Short} keeps a copy of it)." : ".") + "\n\n");
+        text.Append($"This skips the protection {Product.Short} normally keeps around other tools' mods:\n");
         if (smmProfiles.Count > 0)
             text.Append($"\n• {(one ? "It" : "They")} will also be removed from these SMM profiles, so SMM stops putting its version back: {string.Join(", ", smmProfiles)}. " +
                         "That affects every install using those profiles. profiles.json is backed up first.");
@@ -3662,7 +3663,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (anyOther)
             text.Append(item.IsServer
                 ? $"\n• If your host's mod tool still lists {(one ? "it" : "one")}, the host may replace or remove it again (for example when the server restarts). Remove it from the host's mod list first."
-                : $"\n• Whatever copied {(one ? "it" : "them")} in may do so again; SDMM can't tell.");
+                : $"\n• Whatever copied {(one ? "it" : "them")} in may do so again; {Product.Short} can't tell.");
         text.Append("\n\nContinue?");
         return text.ToString();
     }

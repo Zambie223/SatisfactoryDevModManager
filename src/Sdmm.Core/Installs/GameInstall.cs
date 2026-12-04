@@ -60,7 +60,7 @@ public sealed class GameInstall
 
         if (FileSystem.DirectoryExists("FactoryGame"))
             throw new InvalidOperationException(
-                $"'{FileSystem.DisplayRoot}' has a FactoryGame folder, but SDMM can't tell the platform (no Engine folder or server program visible). " +
+                $"'{FileSystem.DisplayRoot}' has a FactoryGame folder, but {Product.Short} can't tell the platform (no Engine folder or server program visible). " +
                 "Set Platform (LinuxServer or WindowsServer) in the server's settings.");
         var seen = FileSystem.ListDirectories("");
         throw new InvalidOperationException(

@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Sdmm.App"
+        xmlns:core="clr-namespace:Sdmm.Core;assembly=Sdmm.Core"
         Title="Add a server" Width="560" SizeToContent="Height" ResizeMode="NoResize"
         Icon="{Binding Icon, Source={x:Static local:Brand.Current}}"
         Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" FontSize="13"
@@ -24,8 +25,7 @@
                            Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
                 <StackPanel>
                     <TextBlock Text="Hosted server" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0"
-                               Text="Rented from a host such as Indifferent Broccoli or G-Portal. SDMM connects with the SFTP or FTP login shown in your host's panel." />
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0">Rented from a host such as Indifferent Broccoli or G-Portal. <Run Text="{x:Static core:Product.Short}" /> connects with the SFTP or FTP login shown in your host's panel.</TextBlock>
                 </StackPanel>
             </DockPanel>
         </Button>
@@ -36,8 +36,7 @@
                            Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
                 <StackPanel>
                     <TextBlock Text="Dedicated server on this PC" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0"
-                               Text="Steam's free Satisfactory Dedicated Server, or one you installed yourself. SDMM finds Steam's automatically, or you pick its folder." />
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0">Steam's free Satisfactory Dedicated Server, or one you installed yourself. <Run Text="{x:Static core:Product.Short}" /> finds Steam's automatically, or you pick its folder.</TextBlock>
                 </StackPanel>
             </DockPanel>
         </Button>

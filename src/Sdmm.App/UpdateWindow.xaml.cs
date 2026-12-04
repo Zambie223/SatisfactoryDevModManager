@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Windows;
 using Sdmm.App.ViewModels;
 using Sdmm.Core.Updates;
@@ -23,8 +24,8 @@ public partial class UpdateWindow : Window
         }
         else
         {
-            NoticeText.Text = "SDMM downloads the new version, checks it against GitHub's checksum, and restarts. " +
-                              "Update checks at startup can be turned off in the sidebar under SDMM, and you can check manually there any time.";
+            NoticeText.Text = $"{Product.Short} downloads the new version, checks it against GitHub's checksum, and restarts. " +
+                              $"Update checks at startup can be turned off in the sidebar under {Product.Short}, and you can check manually there any time.";
         }
     }
 

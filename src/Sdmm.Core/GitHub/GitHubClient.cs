@@ -41,7 +41,7 @@ public sealed partial class GitHubClient : IDisposable
             AutomaticDecompression = DecompressionMethods.All,
         };
         _http = new HttpClient(new Diagnostics.LoggingHandler(handler)) { Timeout = TimeSpan.FromMinutes(10) };
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SatisfactoryDevModManager", Installing.Installer.ToolVersion));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(Product.Id, Installing.Installer.ToolVersion));
         _http.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
     }
 

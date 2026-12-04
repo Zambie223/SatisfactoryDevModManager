@@ -51,7 +51,7 @@ public sealed partial class SmrClient : IDisposable
     {
         _http = new HttpClient(new Diagnostics.LoggingHandler(handler ?? new HttpClientHandler()));
         _http.Timeout = TimeSpan.FromSeconds(30);
-        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("SatisfactoryDevModManager", Installing.Installer.ToolVersion));
+        _http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(Product.Id, Installing.Installer.ToolVersion));
     }
 
     public void Dispose() => _http.Dispose();

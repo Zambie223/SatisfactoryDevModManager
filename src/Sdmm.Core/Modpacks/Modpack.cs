@@ -244,9 +244,9 @@ public static partial class ModpackIO
             throw new FormatException("This isn't a modpack file (it isn't valid JSON): " + ex.Message, ex);
         }
         if (file is null || file.Format != ModpackFile.FormatName)
-            throw new FormatException("This isn't an SDMM modpack file.");
+            throw new FormatException($"This isn't an {Product.Short} modpack file.");
         if (file.FormatVersion > ModpackFile.CurrentFormatVersion)
-            throw new FormatException($"This modpack was made by a newer SDMM (format {file.FormatVersion}); update SDMM to import it.");
+            throw new FormatException($"This modpack was made by a newer {Product.Short} (format {file.FormatVersion}); update {Product.Short} to import it.");
         var bad = new List<string>();
         foreach (var m in file.Mods)
         {

@@ -246,7 +246,7 @@ public sealed class Installer
         if (matches.Count > 1)
             throw new InvalidOperationException($"{modReference} is installed more than once ({string.Join(", ", matches.Select(m => m.Folder))}). Remove the extra copy first.");
         var mod = matches[0];
-        if (mod.Owner == ModOwner.Sdmm) throw new InvalidOperationException($"{modReference} is already managed by SDMM.");
+        if (mod.Owner == ModOwner.Sdmm) throw new InvalidOperationException($"{modReference} is already managed by {Product.Short}.");
         if (mod.Descriptor is null)
             throw new InvalidOperationException($"{mod.Folder} is broken ({mod.DescriptorError}); reinstall it instead of taking it over.");
 
@@ -265,7 +265,7 @@ public sealed class Installer
         };
         fs.WriteAllText(InstallPaths.Combine(mod.Folder, SdmmMarker.FileName), marker.ToJson());
         if (mod.Owner == ModOwner.Smm) fs.DeleteFile(smmPath);
-        _log($"{modReference}: taken over from {(from == "SMM" ? "SMM" : "its previous manager")} ({mod.Folder}); SDMM manages it now.");
+        _log($"{modReference}: taken over from {(from == "SMM" ? "SMM" : "its previous manager")} ({mod.Folder}); {Product.Short} manages it now.");
         return from;
     }
 
@@ -290,7 +290,7 @@ public sealed class Installer
         if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
         if (matches.Count > 1) throw new InvalidOperationException($"{modReference} is installed more than once; remove the extra copy first.");
         var mod = matches[0];
-        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by SDMM.");
+        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by {Product.Short}.");
         // The zip SDMM installed, when there is one (it's what's on disk now); else SMM's own marker from the takeover.
         var smm = marker.Sha256 is { Length: 64 } hash ? hash
             : marker.PreviousSmmMarker is { Length: > 0 } previous ? previous
@@ -317,11 +317,11 @@ public sealed class Installer
         if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
         if (matches.Count > 1) throw new InvalidOperationException($"{modReference} is installed more than once; remove the extra copy first.");
         var mod = matches[0];
-        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by SDMM.");
+        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by {Product.Short}.");
         if (marker.AdoptedFrom != SdmmMarker.AdoptedFromOther)
             throw new InvalidOperationException($"{modReference} wasn't taken over from a host or a hand copy, so there's nobody to give it back to.");
         fs.DeleteFile(InstallPaths.Combine(mod.Folder, SdmmMarker.FileName));
-        _log($"{modReference}: no longer managed by SDMM; left as it was before the takeover ({mod.Folder}).");
+        _log($"{modReference}: no longer managed by {Product.Short}; left as it was before the takeover ({mod.Folder}).");
     }
 
     private Packaging.ModTarget? _target;

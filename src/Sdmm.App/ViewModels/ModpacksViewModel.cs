@@ -1,3 +1,4 @@
+using Sdmm.Core;
 using System.Collections.ObjectModel;
 using System.IO;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -244,7 +245,7 @@ public sealed partial class ModpacksViewModel : ObservableObject
             return new(r.Short, r.Message, r.Level == Sdmm.Core.Smr.SmrReportLevel.Broken ? "BadBrush" : "WarnBrush");
         if (m.Source == ModpackSource.GitHub && m.Repo is { Length: > 0 } repo && !_main.RepoInSources(repo))
             return new("Not in your sources",
-                $"{repo} isn't in your mod sources, so SDMM can't install this mod yet. Applying the modpack offers to add it, or add it under Settings → Mod sources.",
+                $"{repo} isn't in your mod sources, so {Product.Short} can't install this mod yet. Applying the modpack offers to add it, or add it under Settings → Mod sources.",
                 "InfoBrush");
         return null;
     }

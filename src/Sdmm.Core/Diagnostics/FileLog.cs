@@ -113,7 +113,7 @@ public static class FileLog
     /// <summary>A crash: always written to crash.log (with the version and Windows build), and to the detailed log too when that's on.</summary>
     public static void WriteCrash(string context, Exception ex)
     {
-        var entry = Redact($"{context} (SDMM {(_version.Length > 0 ? _version : "?")}, {Environment.OSVersion}): {ex}");
+        var entry = Redact($"{context} ({Product.Short} {(_version.Length > 0 ? _version : "?")}, {Environment.OSVersion}): {ex}");
         lock (Gate)
         {
             _crash?.Write("crash", entry);
