@@ -2,7 +2,7 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
-## 0.4.6 (unreleased)
+## 0.4.6 (2026-12-04)
 
 ### Changed
 - Moved the alternate mode into its own program.
