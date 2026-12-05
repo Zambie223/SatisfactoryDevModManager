@@ -24,8 +24,6 @@ public interface IInstallFileSystem
     void DeleteDirectory(string path);
     /// <summary>Renames a directory. The destination must not exist; its parent is created if needed.</summary>
     void MoveDirectory(string from, string to);
-    /// <summary>Deletes a file. No-op if it does not exist. (Used by mod takeover, to remove SMM's marker.)</summary>
-    void DeleteFile(string path) => throw new NotSupportedException($"{GetType().Name} can't delete files.");
 
     /// <summary>
     /// How many calls (reads and writes) may run at once from different threads; 1 means one at a time. Full scans and

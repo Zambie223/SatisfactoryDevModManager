@@ -35,29 +35,6 @@ public class InstallerTests : IDisposable
     private static string[] Codes(InstallPlan p) => p.Issues.Select(i => i.Code).ToArray();
 
     [Fact]
-    public void UpdatingATakenOverModKeepsWhoItCameFromSoItCanStillBeHandedBack()
-    {
-        _game.Write("FactoryGame/Mods/HostMod/HostMod.uplugin", """{ "SemVersion": "1.0.0" }""")
-             .Write("FactoryGame/Mods/SmmMod/SmmMod.uplugin", """{ "SemVersion": "1.0.0" }""").Write("FactoryGame/Mods/SmmMod/.smm", "old-smm-hash");
-        _installer.Adopt(_install, "HostMod", new NoGameRunning());
-        _installer.Adopt(_install, "SmmMod", new NoGameRunning());
-
-        _installer.Execute(Plan(Req("HostMod", "1.1.0"), Req("SmmMod", "1.1.0")));
-
-        var host = ModScanner.ScanMod(_install.FileSystem, "HostMod").Single().Marker!;
-        Assert.Equal(SdmmMarker.AdoptedFromOther, host.AdoptedFrom);
-        Assert.False(host.IsAdoptedCopy); // the files are SDMM's now
-        _installer.Release(_install, "HostMod", new NoGameRunning());
-        Assert.False(_game.Exists("FactoryGame/Mods/HostMod/.sdmm.json"));
-
-        // Handing back to SMM writes the hash of what's on disk now, not SMM's marker for the old files.
-        var smm = ModScanner.ScanMod(_install.FileSystem, "SmmMod").Single().Marker!;
-        Assert.Equal("old-smm-hash", smm.PreviousSmmMarker);
-        _installer.HandBack(_install, "SmmMod", new NoGameRunning());
-        Assert.Equal(smm.Sha256, _game.Read("FactoryGame/Mods/SmmMod/.smm"));
-    }
-
-    [Fact]
     public void InstallsGameFeatureModWithOurMarkerAndNoSmmMarker()
     {
         var plan = Plan(Req("ExampleMod", "1.0.1-dev.1", gameFeature: true));
@@ -291,62 +268,4 @@ public class InstallerTests : IDisposable
 
 public class AdoptTests
 {
-    [Fact]
-    public void TakesOverAnSmmModAndKeepsItsMarker()
-    {
-        using var tmp = new TempDir();
-        var game = new FakeGame(tmp.Path); // SML installed by SMM
-
-        var from = new Installer().Adopt(GameInstall.Local("", tmp.Path), "SML", new NoGameRunning());
-
-        Assert.Equal("SMM", from);
-        Assert.False(game.Exists("FactoryGame/Mods/SML/.smm"));
-        var marker = SdmmMarker.TryParse(game.Read("FactoryGame/Mods/SML/.sdmm.json"))!;
-        Assert.Equal("SMM", marker.AdoptedFrom);
-        Assert.Equal("ff2f1d5a", marker.PreviousSmmMarker);
-        Assert.Equal("3.12.0", marker.Version);
-        Assert.Equal(ModOwner.Sdmm, ModScanner.Scan(new LocalInstallFileSystem(tmp.Path)).Single(m => m.ModReference == "SML").Owner);
-        Assert.True(game.Exists("FactoryGame/Mods/SML/SML.uplugin")); // files untouched
-    }
-
-    [Fact]
-    public void TakesOverAHandInstalledMod()
-    {
-        using var tmp = new TempDir();
-        var game = new FakeGame(tmp.Path).Write("FactoryGame/Mods/Hand/Hand.uplugin", """{ "SemVersion": "1.0.0" }""");
-
-        Assert.Equal("other", new Installer().Adopt(GameInstall.Local("", tmp.Path), "Hand", new NoGameRunning()));
-        Assert.Null(SdmmMarker.TryParse(game.Read("FactoryGame/Mods/Hand/.sdmm.json"))!.PreviousSmmMarker);
-    }
-
-    [Fact]
-    public void RefusesWhileTheGameRunsAndForBrokenOrDuplicateCopies()
-    {
-        using var tmp = new TempDir();
-        new FakeGame(tmp.Path)
-            .Write("FactoryGame/Mods/Broken/readme.txt", "no uplugin")
-            .Write("FactoryGame/Mods/Twice/Twice.uplugin", """{ "SemVersion": "1.0.0" }""")
-            .Write("FactoryGame/Mods/GameFeatures/Twice/Twice.uplugin", """{ "SemVersion": "1.0.0" }""");
-        var install = GameInstall.Local("", tmp.Path);
-        var installer = new Installer();
-
-        Assert.Throws<InvalidOperationException>(() => installer.Adopt(install, "SML", new GameRunning()));
-        Assert.Throws<InvalidOperationException>(() => installer.Adopt(install, "Broken", new NoGameRunning()));
-        Assert.Throws<InvalidOperationException>(() => installer.Adopt(install, "Twice", new NoGameRunning()));
-    }
-
-    [Fact]
-    public void ATakenOverModCanBeReplacedByADevBuild()
-    {
-        using var tmp = new TempDir();
-        var game = new FakeGame(tmp.Path).Write("FactoryGame/Mods/ModA/ModA.uplugin", """{ "SemVersion": "1.0.0" }""");
-        var install = GameInstall.Local("", tmp.Path);
-        new Installer().Adopt(install, "ModA", new NoGameRunning());
-
-        var pkg = Packaging.ModPackage.Open(Zips.Mod(tmp.Combine("z"), "ModA", "1.1.0"));
-        var plan = new InstallPlanner(new NoGameRunning()).Plan(install, [new InstallRequest(pkg, new PackageSource("bob/ModA", "v1.1.0", "ModA-Windows.zip"))], null);
-
-        Assert.False(plan.IsBlocked);
-        Assert.Equal(ActionKind.Replace, plan.Actions.Single().Kind);
-    }
 }

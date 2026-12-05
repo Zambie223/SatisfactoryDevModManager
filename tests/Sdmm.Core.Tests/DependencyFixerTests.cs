@@ -47,7 +47,7 @@ public class DependencyFixerTests
     }
 
     [Fact]
-    public void PicksTheNewestFittingBuildFromYourSourcesElseSmrElseExplains()
+    public void PicksTheNewestFittingBuildFromYourSourcesElseExplains()
     {
         var needs = DependencyFixer.FindUnmet([
             Mod("ModA", "1.0.0", deps: [("Lib", "^1.0.0"), ("SML", "^3.12.0"), ("Old", "^2.0.0")]),
@@ -58,19 +58,14 @@ public class DependencyFixerTests
             new("Old", [Build("Old", "1.0.0")]),
         };
 
-        var standard = DependencyFixer.Plan(needs, sources, ModTarget.Windows, includePrereleases: false, smrAllowed: false);
+        var standard = DependencyFixer.Plan(needs, sources, ModTarget.Windows, includePrereleases: false);
         Assert.Equal("v1.2.0", standard.Single(f => f.Need.ModReference == "Lib").Build?.Tag); // not 2.0.0 (out of range), not the prerelease
         Assert.False(standard.Single(f => f.Need.ModReference == "SML").CanFix);
         Assert.Contains("SMM", standard.Single(f => f.Need.ModReference == "SML").WhyNot);
         Assert.False(standard.Single(f => f.Need.ModReference == "Old").CanFix);
 
-        var withPre = DependencyFixer.Plan(needs, sources, ModTarget.Windows, includePrereleases: true, smrAllowed: false);
+        var withPre = DependencyFixer.Plan(needs, sources, ModTarget.Windows, includePrereleases: true);
         Assert.Equal("v1.3.0-dev.1", withPre.Single(f => f.Need.ModReference == "Lib").Build?.Tag);
-
-        var withSmr = DependencyFixer.Plan(needs, sources, ModTarget.Windows, includePrereleases: false, smrAllowed: true);
-        Assert.True(withSmr.Single(f => f.Need.ModReference == "SML").FromSmr);
-        Assert.True(withSmr.Single(f => f.Need.ModReference == "Old").FromSmr); // no fitting dev build: SMR instead
-        Assert.NotNull(withSmr.Single(f => f.Need.ModReference == "Lib").Build);
     }
 
     [Fact]
@@ -78,39 +73,18 @@ public class DependencyFixerTests
     {
         var needs = DependencyFixer.FindUnmet([Mod("ModA", "1.0.0", deps: [("Lib", "^1.0.0")])]);
         var sources = new List<DiscoveredMod> { new("Lib", [Build("Lib", "1.0.0", false, ModTarget.Windows)]) };
-        Assert.False(DependencyFixer.Plan(needs, sources, ModTarget.LinuxServer, false, false).Single().CanFix);
+        Assert.False(DependencyFixer.Plan(needs, sources, ModTarget.LinuxServer, false).Single().CanFix);
     }
 
     [Fact]
-    public void AnotherToolsCopyIsOnlyReplacedThroughSmr()
+    public void AnotherToolsCopyIsNotReplaced()
     {
         var needs = DependencyFixer.FindUnmet([Mod("SML", "3.11.0", ModOwner.Smm), Mod("ModA", "1.0.0", deps: [("SML", "^3.12.0")])]);
         var sources = new List<DiscoveredMod> { new("SML", [Build("SML", "3.12.0")]) };
 
-        var standard = DependencyFixer.Plan(needs, sources, ModTarget.Windows, false, smrAllowed: false).Single();
-        Assert.False(standard.CanFix);
-        Assert.Contains("SMM", standard.WhyNot);
-        Assert.True(DependencyFixer.Plan(needs, sources, ModTarget.Windows, false, smrAllowed: true).Single().FromSmr);
+        var fix = DependencyFixer.Plan(needs, sources, ModTarget.Windows, false).Single();
+        Assert.False(fix.CanFix);
+        Assert.Contains("SMM", fix.WhyNot);
     }
 
-    [Fact]
-    public async Task SmrPicksOneVersionThatMeetsEveryRequestForTheSameMod()
-    {
-        static SmrVersion V(string version) =>
-            new($"SML-{version}", "SML", SemVersion.Parse(version), null, true, "release", true, null, null,
-                new Dictionary<ModTarget, SmrTarget> { [ModTarget.Windows] = new(ModTarget.Windows, "/x", 1, null) }, []);
-        var catalog = new Dictionary<string, IReadOnlyList<SmrVersion>>(StringComparer.OrdinalIgnoreCase) { ["SML"] = [V("3.13.0"), V("3.12.2"), V("3.11.0")] };
-
-        var plan = await SmrResolver.ResolveAsync(
-            [new SmrRequest("SML", null, VersionRange.Parse("^3.12.0"), "ModA"), new SmrRequest("SML", null, VersionRange.Parse("<3.13.0"), "ModB")],
-            ModTarget.Windows, 0, [], _ => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<SmrVersion>>>(catalog));
-
-        Assert.True(plan.CanInstall);
-        Assert.Equal("3.12.2", plan.ToInstall.Single().Version.ToString());
-
-        var impossible = await SmrResolver.ResolveAsync(
-            [new SmrRequest("SML", null, VersionRange.Parse("^3.13.0"), "ModA"), new SmrRequest("SML", null, VersionRange.Parse("<3.12.0"), "ModB")],
-            ModTarget.Windows, 0, [], _ => Task.FromResult<IReadOnlyDictionary<string, IReadOnlyList<SmrVersion>>>(catalog));
-        Assert.Contains(impossible.Problems, p => p.Contains("ModA") && p.Contains("ModB"));
-    }
 }

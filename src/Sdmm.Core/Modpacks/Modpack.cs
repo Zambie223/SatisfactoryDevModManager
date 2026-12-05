@@ -204,25 +204,6 @@ public static partial class ModpackIO
         return (changes.Install.Select(m => m.ModReference).ToList(), changes.Remove.Concat(changes.KeptForeign).ToList());
     }
 
-    /// <summary>
-    /// Converts an SMM profile: its enabled mods, with SMM's version constraint, installed from SMR. Sides aren't known
-    /// from a profile, so every mod is "both"; adjust them in the modpack if needed.
-    /// </summary>
-    public static Modpack FromSmmProfile(SmmProfile profile, DateTimeOffset now) => new()
-    {
-        Name = profile.Name,
-        CreatedAtUtc = now,
-        Mods = profile.Mods.Values
-            .Select(m => new ModpackMod
-            {
-                ModReference = m.ModReference,
-                Constraint = string.IsNullOrWhiteSpace(m.VersionConstraint) ? null : m.VersionConstraint,
-                Source = ModpackSource.Smr,
-                Enabled = m.Enabled,
-            })
-            .OrderBy(m => m.ModReference, StringComparer.OrdinalIgnoreCase).ToList(),
-    };
-
     public static string Export(Modpack pack, ModTarget platform, long gameBuild) =>
         JsonSerializer.Serialize(new ModpackFile
         {

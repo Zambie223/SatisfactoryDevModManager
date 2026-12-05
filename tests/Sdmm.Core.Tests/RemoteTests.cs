@@ -210,7 +210,6 @@ public class ServerSyncTests
         Assert.Equal("1.1.0", items["ModA"].LocalVersion);
         Assert.Equal(SyncStatus.ClientOnly, items["UiTweak"].Status);
         Assert.Equal(SyncStatus.FromSmr, items["FromSmr"].Status);
-        Assert.Equal("3.0.0", items["FromSmr"].SmrVersion);
         Assert.Equal(SyncStatus.FromSmr, items["SmmMod"].Status); // SMM's mods come from SMR
         Assert.Equal(SyncStatus.ServerOnly, items["DepotFix"].Status);
         Assert.Equal(SyncStatus.Remove, items["OldDev"].Status);

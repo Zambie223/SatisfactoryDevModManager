@@ -31,12 +31,10 @@ public enum SyncStatus
 public enum SyncDirection { GameMatchesServer, ServerMatchesGame }
 
 /// <param name="Build">The build to install when <see cref="Status"/> is <see cref="SyncStatus.Install"/>.</param>
-/// <param name="SmrVersion">The version to install from SMR when <see cref="Status"/> is <see cref="SyncStatus.FromSmr"/>.</param>
-public sealed record SyncItem(string ModReference, string? ServerVersion, string? LocalVersion, SyncStatus Status, ModBuild? Build, string Message,
-    string? SmrVersion = null)
+public sealed record SyncItem(string ModReference, string? ServerVersion, string? LocalVersion, SyncStatus Status, ModBuild? Build, string Message)
 {
     /// <summary>True for the lines "Match" can act on: install or remove on the side being changed.</summary>
-    public bool IsActionable => Status is SyncStatus.Install or SyncStatus.Remove or SyncStatus.FromSmr;
+    public bool IsActionable => Status is SyncStatus.Install or SyncStatus.Remove;
 }
 
 /// <summary>
@@ -66,10 +64,10 @@ public static class ServerSync
         string truthName = toGame ? "the server" : "your game", followName = toGame ? "your game" : "the server";
         var items = new List<SyncItem>();
 
-        SyncItem Item(string modRef, InstalledMod? t, InstalledMod? f, SyncStatus status, string message, ModBuild? build = null, string? smr = null)
+        SyncItem Item(string modRef, InstalledMod? t, InstalledMod? f, SyncStatus status, string message, ModBuild? build = null)
         {
             var (s, l) = toGame ? (t, f) : (f, t);
-            return new SyncItem(modRef, s is null ? null : Version(s), l is null ? null : Version(l), status, build, message, smr);
+            return new SyncItem(modRef, s is null ? null : Version(s), l is null ? null : Version(l), status, build, message);
         }
 
         foreach (var t in truth.Values)
@@ -136,8 +134,7 @@ public static class ServerSync
                            t.Marker?.SourceRepo?.StartsWith(SmrSourcePrefix, StringComparison.OrdinalIgnoreCase) == true;
             if (fromSmr)
                 return Item(t.ModReference, t, f, SyncStatus.FromSmr,
-                    $"{change} to match {truthName}. It came from SMR{(t.Owner != ModOwner.Sdmm ? $" ({OwnerText(t.Owner)} on {truthName})" : "")}, so install that version from SMR (for example with SMM).",
-                    smr: Version(t));
+                    $"{change} to match {truthName}. It came from SMR{(t.Owner != ModOwner.Sdmm ? $" ({OwnerText(t.Owner)} on {truthName})" : "")}, so install that version from SMR (for example with SMM).");
             var build = FindBuild(discovery, t);
             if (build is null)
                 return Item(t.ModReference, t, f, SyncStatus.BuildNotFound, t.Marker is { SourceRepo: null }

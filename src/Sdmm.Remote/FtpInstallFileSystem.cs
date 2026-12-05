@@ -109,12 +109,6 @@ public sealed class FtpInstallFileSystem : IInstallFileSystem, IDisposable
         C.Rename(src, dst);
     }
 
-    public void DeleteFile(string path)
-    {
-        var full = P(path);
-        if (C.FileExists(full)) C.DeleteFile(full);
-    }
-
     public void Dispose()
     {
         if (_client.IsConnected) _client.Disconnect();

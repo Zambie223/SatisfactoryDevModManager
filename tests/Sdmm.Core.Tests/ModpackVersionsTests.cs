@@ -138,15 +138,4 @@ public class SmrReportTests
         Assert.Null(SmrReport.For(Mod(null, null), GameBranch.Experimental));
     }
 
-    [Fact]
-    public void NewestSmrVersionMatchesWhatTheResolverWouldPick()
-    {
-        SmrVersion V(string v, string stability = "release", bool approved = true, string? game = null) =>
-            new(v, "M", SemVersion.Parse(v), game, approved, stability, true, null, null,
-                new Dictionary<ModTarget, SmrTarget> { [ModTarget.Windows] = new(ModTarget.Windows, "/v1/x", 1, "ab") }, []);
-        var all = new[] { V("2.0.0", "beta"), V("1.3.0", approved: false), V("1.2.0", game: ">=999999"), V("1.1.0"), V("1.0.0") };
-        Assert.Equal("1.1.0", SmrResolver.Newest(all, ModTarget.Windows, 500000)!.Version.ToString());
-        Assert.Equal("1.0.0", SmrResolver.Newest(all, ModTarget.Windows, 500000, VersionRange.Parse("<1.1.0"))!.Version.ToString());
-        Assert.Null(SmrResolver.Newest(all, ModTarget.LinuxServer, 500000));
-    }
 }

@@ -76,19 +76,6 @@ public class ModpackTests
         Assert.Throws<FormatException>(() => ModpackIO.Import(json, Now));
 
     [Fact]
-    public void ImportsAnSmmProfile()
-    {
-        var profile = new SmmProfile("Coop", new Dictionary<string, SmmProfileMod>
-        {
-            ["ModA"] = new("ModA", ">=1.0.0", true),
-            ["Off"] = new("Off", "", false),
-        });
-        var pack = ModpackIO.FromSmmProfile(profile, Now);
-        Assert.Equal(">=1.0.0", pack.Mods.Single(m => m.ModReference == "ModA").Constraint);
-        Assert.False(pack.Mods.Single(m => m.ModReference == "Off").Enabled);
-    }
-
-    [Fact]
     public void PlansWhatToInstallRemoveSkipAndKeep()
     {
         var pack = new Modpack

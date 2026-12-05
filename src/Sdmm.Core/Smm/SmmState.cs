@@ -15,7 +15,7 @@ public sealed record SmmConflict(string ProfileName, string Reason);
 
 /// <summary>
 /// Read-only view of SMM / ficsit-cli state (%APPDATA%\ficsit\installations.json and profiles.json).
-/// Only takeover and hand-back edit profiles.json, through <see cref="SmmProfileEditor"/>.
+/// SMM's files are only read, never edited.
 /// </summary>
 public sealed partial class SmmState
 {
@@ -192,4 +192,15 @@ public sealed partial class SmmState
 
     private static string? Str(JsonElement e, string name) =>
         e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+}
+
+/// <summary>
+/// A mod's entry in one SMM profile ("version" constraint and "enabled"). Part of the .sdmm.json marker format: a tool
+/// that takes a mod over from SMM records the entries it removed there, and updates here keep them.
+/// </summary>
+public sealed class SmmProfileEntry
+{
+    public string Profile { get; set; } = "";
+    public string Version { get; set; } = ">=0.0.0";
+    public bool Enabled { get; set; } = true;
 }

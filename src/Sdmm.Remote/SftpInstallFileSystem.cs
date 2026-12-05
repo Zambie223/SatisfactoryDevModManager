@@ -245,12 +245,6 @@ public sealed class SftpInstallFileSystem : IInstallFileSystem, IDisposable
         C.RenameFile(src, dst);
     }
 
-    public void DeleteFile(string path)
-    {
-        var full = P(path);
-        if (TryAttrs(full, out var dir) && !dir) C.DeleteFile(full);
-    }
-
     public void Dispose()
     {
         if (_client.IsConnected) _client.Disconnect();

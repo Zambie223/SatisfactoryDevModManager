@@ -1450,7 +1450,7 @@ public sealed partial class MainViewModel : ObservableObject
             _dialogs.Info("Install missing dependencies", "Nothing is missing any more.");
             return;
         }
-        var fixes = DependencyFixer.Plan(needs, AllMods(), scan.Read.Target, IncludePrereleases, smrAllowed: false);
+        var fixes = DependencyFixer.Plan(needs, AllMods(), scan.Read.Target, IncludePrereleases);
         var github = fixes.Where(f => f.Build is not null).ToList();
         var cant = fixes.Where(f => !f.CanFix).ToList();
 
@@ -2874,7 +2874,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task<bool> VirusTotalGateAsync(IReadOnlyList<InstallRequest> requests)
     {
         if (!_config.VirusTotalEnabled || VirusTotalKey is not { } key) return true;
-        var toCheck = requests.Where(Sdmm.Core.Security.VirusTotalCheck.NeedsCheck).ToList();
+        var toCheck = requests;
         if (toCheck.Count == 0) return true;
         var files = toCheck.Select(r => new Sdmm.Core.Security.VtFile($"{r.Package.ModReference} {r.Package.Descriptor.EffectiveVersion}", r.Package.ZipPath, r.Package.Sha256)).ToList();
         // One client for the session, so the free key's 4-a-minute spacing holds across installs done one after another.

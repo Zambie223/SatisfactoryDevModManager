@@ -25,17 +25,16 @@ public sealed record DependencyNeed(string ModReference, IReadOnlyList<Dependenc
         $"{ModReference} {string.Join(" and ", Requirements.Select(r => $"{r.RangeText} (for {r.NeededBy})"))}";
 }
 
-/// <summary>Where one missing dependency will come from. Exactly one of <see cref="Build"/>, <see cref="FromSmr"/> and <see cref="WhyNot"/> applies.</summary>
-public sealed record DependencyFix(DependencyNeed Need, ModBuild? Build, bool FromSmr, string? WhyNot)
+/// <summary>Where one missing dependency will come from: <see cref="Build"/>, or <see cref="WhyNot"/> when it can't be installed here.</summary>
+public sealed record DependencyFix(DependencyNeed Need, ModBuild? Build, string? WhyNot)
 {
-    public bool CanFix => Build is not null || FromSmr;
+    public bool CanFix => Build is not null;
 }
 
 /// <summary>
 /// Finds installed mods' required dependencies that are missing or don't fit, and picks where to install each from,
 /// following the same rule as single installs: a mod in your GitHub sources (or imported) comes from there; anything
-/// else from SMR, where that's allowed. The SMR side's own dependencies are resolved by
-/// <see cref="Smr.SmrResolver"/> afterwards.
+/// else is explained (install it with SMM, or add the repo that publishes it).
 /// </summary>
 public static class DependencyFixer
 {
@@ -69,23 +68,19 @@ public static class DependencyFixer
     }
 
     /// <param name="sources">Mods in your GitHub sources and imported zips.</param>
-    /// <param name="smrAllowed">Whether SMR may be used.</param>
     public static IReadOnlyList<DependencyFix> Plan(IReadOnlyList<DependencyNeed> needs, IReadOnlyList<DiscoveredMod> sources,
-        ModTarget target, bool includePrereleases, bool smrAllowed)
+        ModTarget target, bool includePrereleases)
     {
         var fixes = new List<DependencyFix>();
         foreach (var need in needs)
         {
             var wants = string.Join(" and ", need.Requirements.Select(r => r.RangeText).Distinct());
-            // SDMM only replaces its own folders. Another tool's copy can only be replaced by taking it over, which the
-            // SMR install does when allowed; otherwise it has to be updated where it was installed.
+            // Only folders installed here are replaced; another tool's copy has to be updated where it was installed.
             if (need.Installed is { Owner: not ModOwner.Sdmm } other)
             {
                 var who = other.Owner == ModOwner.Smm ? "SMM" : "hand (or by the host)";
                 var have = other.Descriptor?.EffectiveVersion.ToString() ?? "an unreadable copy";
-                fixes.Add(smrAllowed
-                    ? new DependencyFix(need, null, true, null)
-                    : new DependencyFix(need, null, false, $"{have} is installed by {who}; update it there to {wants}."));
+                fixes.Add(new DependencyFix(need, null, $"{have} is installed by {who}; update it there to {wants}."));
                 continue;
             }
 
@@ -98,18 +93,14 @@ public static class DependencyFixer
                 var build = fitting.FirstOrDefault(b => includePrereleases || !b.Prerelease) ?? fitting.FirstOrDefault();
                 if (build is not null)
                 {
-                    fixes.Add(new DependencyFix(need, build, false, null));
+                    fixes.Add(new DependencyFix(need, build, null));
                     continue;
                 }
-                fixes.Add(smrAllowed
-                    ? new DependencyFix(need, null, true, null)
-                    : new DependencyFix(need, null, false, $"no {target} build in your sources is {wants}."));
+                fixes.Add(new DependencyFix(need, null, $"no {target} build in your sources is {wants}."));
                 continue;
             }
 
-            fixes.Add(smrAllowed
-                ? new DependencyFix(need, null, true, null)
-                : new DependencyFix(need, null, false, "it isn't in your GitHub sources. Install it with SMM (from ficsit.app), or add the repo that publishes it."));
+            fixes.Add(new DependencyFix(need, null, "it isn't in your GitHub sources. Install it with SMM (from ficsit.app), or add the repo that publishes it."));
         }
         return fixes;
     }

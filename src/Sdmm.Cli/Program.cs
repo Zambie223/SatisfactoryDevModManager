@@ -461,7 +461,7 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
     private async Task<bool> VirusTotalAsync(IReadOnlyList<InstallRequest> requests)
     {
         if (!cfg.VirusTotalEnabled || SecretProtector.Unprotect(cfg.ProtectedVirusTotalKey) is not { } key) return true;
-        var toCheck = requests.Where(VirusTotalCheck.NeedsCheck).ToList();
+        var toCheck = requests;
         if (toCheck.Count == 0) return true;
         using var vt = new VirusTotalClient(key);
         var check = new VirusTotalCheck(vt, Path.Combine(CacheDir, "virustotal-checked.json"));

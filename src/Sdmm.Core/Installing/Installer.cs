@@ -224,106 +224,6 @@ public sealed class Installer
         TryDeleteIfEmpty(fs, StagingDir);
     }
 
-    /// <summary>
-    /// Takes over a mod that SMM, a host's tool or a hand copy installed, so SDMM can update or remove it from then on.
-    /// The files stay as they are. SDMM writes its marker, then removes SMM's .smm marker (after copying its contents
-    /// into SDMM's marker), because .smm takes precedence and SMM deletes .smm folders it no longer lists.
-    /// This deliberately bypasses the ownership protection used everywhere else, so callers must confirm it with the
-    /// user first. Refused while the game runs from this install, for broken copies, and for mods installed twice.
-    /// </summary>
-    /// <returns>Where the mod came from: "SMM" or "other".</returns>
-    public string Adopt(GameInstall install, string modReference, IGameProcessDetector? processes = null)
-    {
-        if (install.LocalRoot is { } root)
-        {
-            var running = (processes ?? new GameProcessDetector()).FindRunning(root);
-            if (running.Count > 0) throw new InvalidOperationException($"Close the game first: {running[0]} is running from this install.");
-        }
-        var fs = install.FileSystem;
-        // Only this mod's folders: a full scan per mod made batches over SFTP quadratic (minutes per mod on a hosted server).
-        var matches = ModScanner.ScanMod(fs, modReference);
-        if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
-        if (matches.Count > 1)
-            throw new InvalidOperationException($"{modReference} is installed more than once ({string.Join(", ", matches.Select(m => m.Folder))}). Remove the extra copy first.");
-        var mod = matches[0];
-        if (mod.Owner == ModOwner.Sdmm) throw new InvalidOperationException($"{modReference} is already managed by {Product.Short}.");
-        if (mod.Descriptor is null)
-            throw new InvalidOperationException($"{mod.Folder} is broken ({mod.DescriptorError}); reinstall it instead of taking it over.");
-
-        var smmPath = InstallPaths.Combine(mod.Folder, ModScanner.SmmMarkerFileName);
-        string from = mod.Owner == ModOwner.Smm ? SdmmMarker.AdoptedFromSmm : SdmmMarker.AdoptedFromOther;
-        var marker = new SdmmMarker
-        {
-            ModReference = mod.ModReference,
-            Version = mod.Descriptor.EffectiveVersion.ToString(),
-            Target = TargetOf(install),
-            Sha256 = SdmmMarker.AdoptedSha256,
-            AdoptedFrom = from,
-            PreviousSmmMarker = mod.Owner == ModOwner.Smm ? fs.ReadAllText(smmPath) : null,
-            InstalledAtUtc = _time.GetUtcNow(),
-            ToolVersion = ToolVersion,
-        };
-        fs.WriteAllText(InstallPaths.Combine(mod.Folder, SdmmMarker.FileName), marker.ToJson());
-        if (mod.Owner == ModOwner.Smm) fs.DeleteFile(smmPath);
-        _log($"{modReference}: taken over from {(from == "SMM" ? "SMM" : "its previous manager")} ({mod.Folder}); {Product.Short} manages it now.");
-        return from;
-    }
-
-    /// <summary>
-    /// Hands a mod SDMM manages back to SMM: writes SMM's .smm marker and removes SDMM's. The files stay as they are.
-    /// The marker is the SHA-256 of the zip SDMM installed, else (for a folder still as taken over) the one the takeover saved.
-    /// The hash is what SMM writes for
-    /// an SMR download (so an SMR install counts as already installed; a dev build doesn't match, and SMM replaces it with
-    /// its own version on its next apply). The mod must be in an SMM profile for this install first, or SMM's next apply
-    /// deletes the folder; the caller does that. Refused while the game runs from this install.
-    /// </summary>
-    public void HandBack(GameInstall install, string modReference, IGameProcessDetector? processes = null)
-    {
-        if (install.LocalRoot is { } root)
-        {
-            var running = (processes ?? new GameProcessDetector()).FindRunning(root);
-            if (running.Count > 0) throw new InvalidOperationException($"Close the game first: {running[0]} is running from this install.");
-        }
-        var fs = install.FileSystem;
-        // Only this mod's folders: a full scan per mod made batches over SFTP quadratic (minutes per mod on a hosted server).
-        var matches = ModScanner.ScanMod(fs, modReference);
-        if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
-        if (matches.Count > 1) throw new InvalidOperationException($"{modReference} is installed more than once; remove the extra copy first.");
-        var mod = matches[0];
-        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by {Product.Short}.");
-        // The zip SDMM installed, when there is one (it's what's on disk now); else SMM's own marker from the takeover.
-        var smm = marker.Sha256 is { Length: 64 } hash ? hash
-            : marker.PreviousSmmMarker is { Length: > 0 } previous ? previous
-            : throw new InvalidOperationException($"{modReference} has no recorded build hash, so SMM's marker can't be written. Reinstall it with SMM instead.");
-        fs.WriteAllText(InstallPaths.Combine(mod.Folder, ModScanner.SmmMarkerFileName), smm);
-        fs.DeleteFile(InstallPaths.Combine(mod.Folder, SdmmMarker.FileName));
-        _log($"{modReference}: handed back to SMM ({mod.Folder}).");
-    }
-
-    /// <summary>
-    /// Gives a mod SDMM took over from a host's tool or a hand copy back to whoever had it, by removing SDMM's marker:
-    /// the folder is then exactly as unmanaged as before the takeover (which only added that marker). Works on hosted
-    /// servers too. Mods taken over from SMM go back through <see cref="HandBack"/> instead, since SMM needs its own marker.
-    /// </summary>
-    public void Release(GameInstall install, string modReference, IGameProcessDetector? processes = null)
-    {
-        if (install.LocalRoot is { } root)
-        {
-            var running = (processes ?? new GameProcessDetector()).FindRunning(root);
-            if (running.Count > 0) throw new InvalidOperationException($"Close the game first: {running[0]} is running from this install.");
-        }
-        var fs = install.FileSystem;
-        var matches = ModScanner.ScanMod(fs, modReference);
-        if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
-        if (matches.Count > 1) throw new InvalidOperationException($"{modReference} is installed more than once; remove the extra copy first.");
-        var mod = matches[0];
-        if (mod.Owner != ModOwner.Sdmm || mod.Marker is not { } marker) throw new InvalidOperationException($"{modReference} isn't managed by {Product.Short}.");
-        if (marker.AdoptedFrom != SdmmMarker.AdoptedFromOther)
-            throw new InvalidOperationException($"{modReference} wasn't taken over from a host or a hand copy, so there's nobody to give it back to.");
-        fs.DeleteFile(InstallPaths.Combine(mod.Folder, SdmmMarker.FileName));
-        _log($"{modReference}: no longer managed by {Product.Short}; left as it was before the takeover ({mod.Folder}).");
-    }
-
     private Packaging.ModTarget? _target;
     private GameInstall? _targetFor;
 
@@ -350,8 +250,8 @@ public sealed class Installer
     private SdmmMarker BuildMarker(PlannedAction action, Packaging.ModTarget installTarget)
     {
         var pkg = action.Request.Package;
-        // Updating a mod SDMM took over keeps who it came from (and SMM's saved profile entries), so it can still be
-        // handed back afterwards. Without this an update made the takeover permanent.
+        // Updating a taken-over mod keeps who it came from (and SMM's saved profile entries), so the tool that took it
+        // over can still hand it back afterwards.
         var previous = (action.Existing ?? action.StaleOtherRoot)?.Marker;
         return new SdmmMarker
         {

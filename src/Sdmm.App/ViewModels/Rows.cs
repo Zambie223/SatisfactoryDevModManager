@@ -533,10 +533,7 @@ public sealed partial class ModRow : ObservableObject
     public bool CanRemove => Installed?.Owner == ModOwner.Sdmm;
 }
 
-/// <summary>
-/// One line in the server sync review. Actionable lines (install or remove) have a checkbox; "From SMR" lines are only
-/// reported (install those with SMM).
-/// </summary>
+/// <summary>One line in the server sync review. Actionable lines (install or remove) have a checkbox.</summary>
 public sealed partial class SyncLine(Sdmm.Core.Installing.SyncItem item) : ObservableObject
 {
     public Sdmm.Core.Installing.SyncItem Item { get; } = item;
@@ -544,10 +541,10 @@ public sealed partial class SyncLine(Sdmm.Core.Installing.SyncItem item) : Obser
     public string Server => Item.ServerVersion ?? "—";
     public string Local => Item.LocalVersion ?? "—";
     public string Message => Item.Message;
-    public bool IsActionable => Item.IsActionable && Item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr;
+    public bool IsActionable => Item.IsActionable;
 
     /// <summary>Whether "Match" applies this line. Every actionable line starts selected.</summary>
-    [ObservableProperty] private bool _isSelected = item.IsActionable && item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr;
+    [ObservableProperty] private bool _isSelected = item.IsActionable;
 
     public string Status => Item.Status switch
     {

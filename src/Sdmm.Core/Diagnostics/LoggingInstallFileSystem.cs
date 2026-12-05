@@ -24,7 +24,6 @@ public sealed class LoggingInstallFileSystem(IInstallFileSystem inner) : IInstal
         Do("write", path, () => inner.WriteFile(path, contents), contents.CanSeek ? $" ({contents.Length} bytes)" : "");
     public void CreateDirectory(string path) => Do("create folder", path, () => inner.CreateDirectory(path));
     public void DeleteDirectory(string path) => Do("delete folder", path, () => inner.DeleteDirectory(path));
-    public void DeleteFile(string path) => Do("delete", path, () => inner.DeleteFile(path));
     public void MoveDirectory(string from, string to)
     {
         if (!FileLog.Enabled) { inner.MoveDirectory(from, to); return; }

@@ -85,13 +85,4 @@ public sealed class LocalInstallFileSystem : IInstallFileSystem
         Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
         Directory.Move(src, dst);
     }
-
-    public void DeleteFile(string path)
-    {
-        var full = Resolve(path);
-        if (!File.Exists(full)) return;
-        var attr = File.GetAttributes(full);
-        if ((attr & FileAttributes.ReadOnly) != 0) File.SetAttributes(full, attr & ~FileAttributes.ReadOnly);
-        File.Delete(full);
-    }
 }

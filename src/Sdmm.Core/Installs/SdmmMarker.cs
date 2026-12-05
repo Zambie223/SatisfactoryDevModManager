@@ -28,9 +28,9 @@ public sealed class SdmmMarker
     public string? SourceTag { get; set; }
     public string? AssetName { get; set; }
     /// <summary>
-    /// Set when SDMM took over a mod another tool installed ("SMM", or "other" for a host's tool or a hand copy): who
-    /// to hand it back to. Kept when SDMM later updates the mod; <see cref="IsAdoptedCopy"/> says whether the files are
-    /// still the ones taken over (then <see cref="Sha256"/> is <see cref="AdoptedSha256"/>, as there's no zip of SDMM's).
+    /// Set when a tool that shares this marker took over a mod another tool installed ("SMM", or "other" for a host's
+    /// tool or a hand copy): who to hand it back to. Kept when the mod is later updated here; <see cref="IsAdoptedCopy"/>
+    /// says whether the files are still the ones taken over (then <see cref="Sha256"/> is <see cref="AdoptedSha256"/>).
     /// </summary>
     public string? AdoptedFrom { get; set; }
 
@@ -46,7 +46,7 @@ public sealed class SdmmMarker
     /// <summary>Placeholder hash for a taken-over folder; never matches a real zip, so any build installs over it.</summary>
     public const string AdoptedSha256 = "adopted";
 
-    /// <summary>The files are still the ones another tool installed (taken over, not updated by SDMM since).</summary>
+    /// <summary>The files are still the ones another tool installed (taken over, not updated since).</summary>
     [JsonIgnore]
     public bool IsAdoptedCopy => AdoptedFrom is not null && Sha256 == AdoptedSha256;
     public DateTimeOffset InstalledAtUtc { get; set; }

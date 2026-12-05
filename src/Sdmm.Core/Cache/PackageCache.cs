@@ -69,45 +69,6 @@ public sealed class PackageCache
         return ModPackage.Open(path, hash);
     }
 
-    /// <summary>
-    /// Returns the cached SMR zip for a version's platform, downloading it first if needed. SMR's SHA-256 is checked
-    /// on download and again when a cached copy is reused.
-    /// </summary>
-    public async Task<ModPackage> GetSmrAsync(Smr.SmrClient smr, Smr.SmrVersion version, ModTarget target,
-        IProgress<long>? progress = null, CancellationToken ct = default)
-    {
-        if (!version.Targets.TryGetValue(target, out var t))
-            throw new InvalidOperationException($"{version.ModReference} {version.Version} has no {target} build on SMR.");
-        var path = Path.Combine(Root, "smr", Safe(version.ModReference), Safe(version.Version.ToString()), $"{Safe(version.ModReference)}-{target}.zip");
-        var shaPath = path + ".sha256";
-        if (File.Exists(path) && File.Exists(shaPath))
-        {
-            var sha = File.ReadAllText(shaPath).Trim();
-            // No SMR hash: fall through to the download, which refuses it.
-            if (t.Sha256 is { Length: > 0 } && sha.Equals(t.Sha256, StringComparison.OrdinalIgnoreCase) && ModPackage.ComputeSha256(path) == sha)
-            {
-                File.SetLastWriteTimeUtc(path, DateTime.UtcNow);
-                return ModPackage.Open(path, sha);
-            }
-        }
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        var part = path + ".part";
-        try
-        {
-            await using (var fs = new FileStream(part, FileMode.Create, FileAccess.Write, FileShare.None))
-                await smr.DownloadAsync(t, fs, progress, ct);
-            var hash = ModPackage.ComputeSha256(part);
-            File.Move(part, path, overwrite: true);
-            File.WriteAllText(shaPath, hash);
-            Diagnostics.FileLog.Write("cache", $"downloaded {path} (sha256 {hash})");
-            return ModPackage.Open(path, hash);
-        }
-        finally
-        {
-            if (File.Exists(part)) File.Delete(part);
-        }
-    }
-
     private static readonly string[] Sources = ["github", "smr"];
 
     /// <summary>Total size of cached builds in bytes.</summary>
