@@ -23,7 +23,6 @@ public partial class MainWindow : Window, IDialogs
 
         _vm = new MainViewModel(this, configPath);
         DataContext = _vm;
-        _vm.BrowseSmrRequested += () => new SmrBrowserWindow(_vm) { Owner = this }.ShowDialog();
         _vm.ModpacksRequested += () => new ModpacksWindow(_vm, this) { Owner = this }.ShowDialog();
         Loaded += async (_, _) =>
         {

@@ -101,8 +101,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsIdle), nameof(CanSwitchInstall))]
-    [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(InstallCommand), nameof(RemoveCommand), nameof(SyncFromServerCommand), nameof(ApplySyncCommand), nameof(InstallFromZipCommand), nameof(TakeOverCommand), nameof(TakeOverAllCommand), nameof(RemoveFromSmmProfilesCommand),
-        nameof(UpdateAllCommand), nameof(HandBackCommand), nameof(HandBackAllCommand), nameof(InstallDependenciesCommand), nameof(ApplyActiveModpackCommand))]
+    [NotifyCanExecuteChangedFor(nameof(RefreshCommand), nameof(InstallCommand), nameof(RemoveCommand), nameof(SyncFromServerCommand), nameof(ApplySyncCommand), nameof(InstallFromZipCommand),
+        nameof(UpdateAllCommand), nameof(InstallDependenciesCommand), nameof(ApplyActiveModpackCommand))]
     private bool _isBusy;
 
     /// <summary>Bound to the install pickers so the selection can't change mid-operation.</summary>
@@ -202,7 +202,6 @@ public sealed partial class MainViewModel : ObservableObject
         _includePrereleases = _config.IncludePrereleases;
         _useSmr = _config.UseSmr;
         _checkUpdatesOnStartup = _config.CheckForUpdatesOnStartup;
-        Brand.Current.IsVariant = _config.Variant;
         LoadSourcesIntoForm();
         UpdateTokenStatus();
         UpdateVirusTotalStatus();
@@ -231,7 +230,6 @@ public sealed partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _statusFilter = "Any";
     [ObservableProperty] private bool _fromGitHub;
     [ObservableProperty] private bool _fromZip;
-    [ObservableProperty] private bool _fromSmr;
     [ObservableProperty] private bool _bySdmm;
     [ObservableProperty] private bool _bySmm;
     [ObservableProperty] private bool _byOther;
@@ -242,7 +240,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private static readonly HashSet<string> FilterProperties =
     [
-        nameof(SearchText), nameof(StatusFilter), nameof(FromGitHub), nameof(FromZip), nameof(FromSmr), nameof(BySdmm),
+        nameof(SearchText), nameof(StatusFilter), nameof(FromGitHub), nameof(FromZip), nameof(BySdmm),
         nameof(BySmm), nameof(ByOther), nameof(OnlyUpdates), nameof(OnlyProblems), nameof(SortBy),
     ];
 
@@ -271,7 +269,6 @@ public sealed partial class MainViewModel : ObservableObject
             if (StatusFilter != "Any") chips.Add(new(StatusFilter, nameof(StatusFilter)));
             if (FromGitHub) chips.Add(new("From GitHub", nameof(FromGitHub)));
             if (FromZip) chips.Add(new("From imported zips", nameof(FromZip)));
-            if (FromSmr && Brand.Current.IsVariant) chips.Add(new("On SMR", nameof(FromSmr)));
             if (BySdmm) chips.Add(new($"Installed by {Product.Short}", nameof(BySdmm)));
             if (BySmm) chips.Add(new("Installed by SMM", nameof(BySmm)));
             if (ByOther) chips.Add(new("Installed by the host or by hand", nameof(ByOther)));
@@ -294,7 +291,6 @@ public sealed partial class MainViewModel : ObservableObject
             case nameof(StatusFilter): StatusFilter = "Any"; break;
             case nameof(FromGitHub): FromGitHub = false; break;
             case nameof(FromZip): FromZip = false; break;
-            case nameof(FromSmr): FromSmr = false; break;
             case nameof(BySdmm): BySdmm = false; break;
             case nameof(BySmm): BySmm = false; break;
             case nameof(ByOther): ByOther = false; break;
@@ -309,7 +305,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void ClearFilters()
     {
         StatusFilter = "Any";
-        FromGitHub = FromZip = FromSmr = BySdmm = BySmm = ByOther = OnlyUpdates = OnlyProblems = false;
+        FromGitHub = FromZip = BySdmm = BySmm = ByOther = OnlyUpdates = OnlyProblems = false;
     }
 
     [RelayCommand]
@@ -407,8 +403,7 @@ public sealed partial class MainViewModel : ObservableObject
             return false;
         if (StatusFilter == "Installed here" && r.Installed is null) return false;
         if (StatusFilter == "Not installed" && r.Installed is not null) return false;
-        bool smr = FromSmr && Brand.Current.IsVariant;
-        if ((FromGitHub || FromZip || smr) && !(FromGitHub && r.FromGitHub || FromZip && r.FromZip || smr && r.HasSmr)) return false;
+        if ((FromGitHub || FromZip) && !(FromGitHub && r.FromGitHub || FromZip && r.FromZip)) return false;
         if ((BySdmm || BySmm || ByOther) &&
             !(BySdmm && r.Installed?.Owner == ModOwner.Sdmm || BySmm && r.Installed?.Owner == ModOwner.Smm || ByOther && r.Installed?.Owner == ModOwner.Unmanaged))
             return false;
@@ -419,43 +414,6 @@ public sealed partial class MainViewModel : ObservableObject
 
     [RelayCommand]
     private void CloseDetails() => SelectedMod = null;
-
-    private readonly Dictionary<string, IReadOnlyList<Sdmm.Core.Smr.SmrVersion>> _smrVersionCache = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>The details panel's SMR version picker is filled when a mod on SMR is selected (when SMR installs are available).</summary>
-    partial void OnSelectedModChanged(ModRow? value)
-    {
-        if (value is { Smr: not null } row && Brand.Current.IsVariant && row.SmrVersions.Count == 0) _ = LoadSmrVersionsAsync(row);
-    }
-
-    private async Task LoadSmrVersionsAsync(ModRow row)
-    {
-        try
-        {
-            if (!_smrVersionCache.TryGetValue(row.ModReference, out var versions))
-            {
-                using var smr = CreateSmr();
-                var got = await smr.GetVersionsAsync([row.ModReference]);
-                versions = got.TryGetValue(row.ModReference, out var v) ? v : [];
-                _smrVersionCache[row.ModReference] = versions;
-            }
-            if (row.SmrVersions.Count > 0) return;
-            var target = _scan?.Item == SelectedInstall ? _scan?.Read : null;
-            row.SmrVersions.Add(new SmrVersionOption(null, "Newest that fits (recommended)", true));
-            foreach (var v in versions.Where(v => v.Approved))
-            {
-                bool fits = target is null || Sdmm.Core.Smr.SmrResolver.Fits(v, target.Target, target.Changelist, out _);
-                row.SmrVersions.Add(new SmrVersionOption(v,
-                    $"{v.Version}{(v.IsRelease ? "" : $" ({v.Stability})")}" + (v.CreatedAt is { } d ? $"  ·  {d.LocalDateTime:yyyy-MM-dd}" : "") + (fits ? "" : "  ·  doesn't fit"),
-                    fits));
-            }
-            row.SelectedSmrVersion = row.SmrVersions[0];
-        }
-        catch (Sdmm.Core.Smr.SmrException ex)
-        {
-            Log($"SMR versions for {row.ModReference} couldn't be read: {ex.Message}");
-        }
-    }
 
     [RelayCommand]
     private void ToggleLog() => IsLogOpen = !IsLogOpen;
@@ -938,17 +896,11 @@ public sealed partial class MainViewModel : ObservableObject
                 .Where(b => b.Assets.ContainsKey(target) && (IncludePrereleases || !b.Prerelease))
                 .Select(b => new BuildOption(b)).ToList();
             byRef.TryGetValue(mod.ModReference, out var inst);
-            rows.Add(new ModRow(mod.ModReference, mod, inst, builds, item.IsServer, ProblemsFor(mod.ModReference), item.IsRemote));
+            rows.Add(new ModRow(mod.ModReference, mod, inst, builds, item.IsServer, ProblemsFor(mod.ModReference)));
         }
         // Dev builds installed here that are no longer in the sources, so they can still be removed.
         foreach (var inst in installed.Where(m => m.Owner == ModOwner.Sdmm && rows.All(r => !r.ModReference.Equals(m.ModReference, StringComparison.OrdinalIgnoreCase))))
-            rows.Add(new ModRow(inst.ModReference, null, inst, [], item.IsServer, ProblemsFor(inst.ModReference), item.IsRemote));
-        // Usually only your sources' builds and SDMM's own installs are listed, never other tools' mods outside your
-        // sources. With listAll every installed mod is listed, so any of them can be taken over.
-        bool listAll = Brand.Current.IsVariant;
-        foreach (var inst in installed.Where(m => listAll && m.Owner != ModOwner.Sdmm &&
-                                                  rows.All(r => !r.ModReference.Equals(m.ModReference, StringComparison.OrdinalIgnoreCase))))
-            rows.Add(new ModRow(inst.ModReference, null, inst, [], item.IsServer, ProblemsFor(inst.ModReference), item.IsRemote));
+            rows.Add(new ModRow(inst.ModReference, null, inst, [], item.IsServer, ProblemsFor(inst.ModReference)));
         int problemCount = rows.Count(r => r.HasProblems);
         if (problemCount > 0) Log($"{item.Name}: {problemCount} installed mod(s) have problems; filter by 'Has problems' to see them.");
 
@@ -971,14 +923,8 @@ public sealed partial class MainViewModel : ObservableObject
         UpdateEmptyState();
         InstallCommand.NotifyCanExecuteChanged();
         RemoveCommand.NotifyCanExecuteChanged();
-        TakeOverCommand.NotifyCanExecuteChanged();
-        TakeOverAllCommand.NotifyCanExecuteChanged();
-        RemoveFromSmmProfilesCommand.NotifyCanExecuteChanged();
-        HandBackCommand.NotifyCanExecuteChanged();
-        HandBackAllCommand.NotifyCanExecuteChanged();
         RefreshUpdateCount();
-        BrowseSmrCommand.NotifyCanExecuteChanged();
-        // Only the listed mods' dependencies: the normal mode doesn't list (or fix up) other tools' mods.
+        // Only the listed mods' dependencies: other tools' mods outside your sources aren't listed (or fixed up).
         _unmet = DependencyFixer.FindUnmet(installed, Mods.Select(r => r.ModReference));
         UpdateModpackState(item, installed);
         UpdateDependencyBanner();
@@ -1488,8 +1434,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>
     /// Installs the dependencies that are missing or too old, for one mod (from the details panel) or for every listed
-    /// mod (the banner). Each comes from your GitHub sources when it's there, else from SMR when SMR installs are
-    /// available; otherwise it says which ones to get with SMM instead. Shows the whole plan first.
+    /// mod (the banner). Each comes from your GitHub sources or imported zips; otherwise it says which ones to get with
+    /// SMM instead. Shows the whole plan first.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanInstallDependencies))]
     private Task InstallDependenciesAsync(ModRow? row) => RunBusy("Installing missing dependencies…", async () =>
@@ -1504,41 +1450,32 @@ public sealed partial class MainViewModel : ObservableObject
             _dialogs.Info("Install missing dependencies", "Nothing is missing any more.");
             return;
         }
-        bool smrAllowed = Brand.Current.IsVariant;
-        var fixes = DependencyFixer.Plan(needs, AllMods(), scan.Read.Target, IncludePrereleases, smrAllowed);
+        var fixes = DependencyFixer.Plan(needs, AllMods(), scan.Read.Target, IncludePrereleases, smrAllowed: false);
         var github = fixes.Where(f => f.Build is not null).ToList();
-        var smr = fixes.Where(f => f.FromSmr).ToList();
         var cant = fixes.Where(f => !f.CanFix).ToList();
 
         var text = new System.Text.StringBuilder();
-        if (github.Count + smr.Count > 0)
+        if (github.Count > 0)
         {
             text.Append($"Install into '{item.Name}':\n");
             foreach (var f in github)
                 text.Append($"\n• {f.Need.ModReference} {f.Build!.Tag} from {(f.Build.IsImported ? "an imported zip" : f.Build.RepoFullName)}");
-            foreach (var f in smr)
-                text.Append($"\n• {f.Need.ModReference} from SMR (the newest that fits {string.Join(" and ", f.Need.Requirements.Select(r => r.RangeText).Distinct())})");
         }
         if (cant.Count > 0)
         {
             if (text.Length > 0) text.Append("\n\n");
-            text.Append(github.Count + smr.Count > 0 ? "These can't be installed from here:\n" : $"{Product.Short} can't install these:\n");
+            text.Append(github.Count > 0 ? "These can't be installed from here:\n" : $"{Product.Short} can't install these:\n");
             foreach (var f in cant) text.Append($"\n• {f.Need.Describe()}: {f.WhyNot}");
         }
-        if (github.Count + smr.Count == 0)
+        if (github.Count == 0)
         {
             _dialogs.Error("Install missing dependencies", text.ToString());
             return;
         }
-        if (smr.Count > 0) text.Append("\n\nSMR's own dependencies for these are added as needed, and shown before anything is installed.");
         if (item.IsServer) text.Append("\n\n" + ServerNote(item));
         if (!_dialogs.Confirm("Install missing dependencies", text.ToString())) return;
 
-        // SMR first: libraries such as SML usually come from there, and dev builds may need them.
-        if (smr.Count > 0)
-            await InstallFromSmrCoreAsync(smr.SelectMany(f => f.Need.Requirements.Select(r => new Sdmm.Core.Smr.SmrRequest(f.Need.ModReference, null, r.Range, r.NeededBy))).ToList(),
-                item, askFirst: false);
-        if (github.Count > 0 && await InstallBuildsAsync(item, github.Select(f => f.Build!).ToList()))
+        if (await InstallBuildsAsync(item, github.Select(f => f.Build!).ToList()))
             await RefreshAfterChangeAsync(item);
         if (_unmet.Count > 0)
             Log($"Still unmet after installing: {string.Join(", ", _unmet.Select(n => n.Describe()))}. A dependency's own dependencies show up here once it's installed.");
@@ -1546,22 +1483,16 @@ public sealed partial class MainViewModel : ObservableObject
 
     // ---- install / remove -------------------------------------------------------------------------------
 
-    private bool CanInstall(ModRow? row) => !IsBusy && row?.CanInstall == true && SelectedInstall is not null &&
-                                            (!row.UseSmrSource || Brand.Current.IsVariant);
+    private bool CanInstall(ModRow? row) => !IsBusy && row?.CanInstall == true && SelectedInstall is not null;
 
     [RelayCommand(CanExecute = nameof(CanInstall))]
     private Task InstallAsync(ModRow? row) => RunBusy($"Installing {row?.ModReference}…", async () =>
     {
         EnsureRowsMatchSelection();
         var item = SelectedInstall!;
-        if (row!.UseSmrSource)
-        {
-            await InstallFromSmrCoreAsync([new Sdmm.Core.Smr.SmrRequest(row.ModReference, row.SelectedSmrVersion?.Version?.Version)]);
-            return;
-        }
         // No "are you sure" for a server: the click is the decision, and the restart banner afterwards says what's next.
         // Real problems (dependencies, low disk space, VirusTotal, a locked server) still ask or explain.
-        await InstallBuildsAsync(item, [row.SelectedBuild!.Build]);
+        await InstallBuildsAsync(item, [row!.SelectedBuild!.Build]);
         await RefreshAfterChangeAsync(item);
     });
 
@@ -1611,7 +1542,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     /// <summary>Plans (with confirmations) and installs downloaded packages into an open install. False if refused or cancelled.</summary>
     /// <param name="installed">What's installed, when the caller just read it; saves the planner reading it again.</param>
-    /// <param name="virusTotalChecked">The caller already ran the VirusTotal check (before taking mods over).</param>
+    /// <param name="virusTotalChecked">The caller already ran the VirusTotal check.</param>
     private async Task<bool> InstallRequestsAsync(InstallItem item, OpenedInstall opened, IReadOnlyList<InstallRequest> requests, PackageCache cache,
         IReadOnlyList<InstalledMod>? installed = null, bool virusTotalChecked = false)
     {
@@ -1619,32 +1550,6 @@ public sealed partial class MainViewModel : ObservableObject
         MarkChanged(requests.Select(r => r.Package.ModReference));
         var plan = await Task.Run(() => new InstallPlanner().Plan(opened.Install, requests, item.IsRemote ? null : _smm, installed));
         foreach (var w in plan.Issues.Where(i => i.Level == IssueLevel.Warning)) Log($"Note: {w.Message}");
-
-        // With SMR installs available, a mod SMM installed or lists in a profile isn't a dead end: SDMM takes it over,
-        // asked as part of the install. Mods SMM installed are taken over first (the install needs that); profiles are
-        // edited after installing, so a mod is never left unmanaged.
-        IReadOnlyList<string> leaveSmm = [];
-        IReadOnlyList<string> leaveProfiles = [];
-        if (plan.IsBlocked && Brand.Current.IsVariant &&
-            plan.Issues.Where(i => i.Level == IssueLevel.Blocked).All(i => i.Code is "SMM_PROFILE" or "SMM_OWNED" or "UNMANAGED_FOLDER"))
-        {
-            leaveSmm = plan.Issues.Where(i => i.Code is "SMM_PROFILE" or "SMM_OWNED").Select(i => i.ModReference!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            var owned = plan.Issues.Where(i => i.Code is "SMM_OWNED" or "UNMANAGED_FOLDER").Select(i => i.ModReference!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (await ConfirmTakeOverFromSmmAsync(item, opened, leaveSmm, owned) is not { } profiles)
-            {
-                Log("Install cancelled.");
-                return false;
-            }
-            leaveProfiles = profiles;
-            if (owned.Count > 0)
-            {
-                var adopted = await AdoptAsync(item, owned);
-                if (adopted.Count < owned.Count) return false; // AdoptAsync explained why
-                installed = null; // read again: the taken-over folders now carry SDMM's marker
-            }
-            // The SMM conflicts were just dealt with; every other check still runs.
-            plan = await Task.Run(() => new InstallPlanner().Plan(opened.Install, requests, null, installed));
-        }
 
         if (plan.IsBlocked)
         {
@@ -1685,13 +1590,6 @@ public sealed partial class MainViewModel : ObservableObject
             throw new Sdmm.Remote.RemoteRefusedException(lockError, ex);
         }
         Log($"Done: installed {result.Installed.Count}, already up to date {result.Skipped.Count}.");
-        if (leaveSmm.Count > 0)
-        {
-            // Now that SDMM's copies are in place, take them out of SMM's profiles (and lockfiles here).
-            var held = await RemoveFromSmmProfilesAsync(item, leaveSmm, leaveProfiles);
-            foreach (var (mod, neededBy) in held)
-                Log($"{mod} is still needed by {string.Join(", ", neededBy)} in your SMM profile; SMM will put its copy back on its next apply.");
-        }
         var freed = await Task.Run(() => cache.Prune(KeepBuildsPerAsset));
         if (freed > 0) Log($"Download cache: removed older builds ({freed / 1048576.0:0.0} MB freed; they can be downloaded again).");
         UpdateCacheSize();
@@ -1781,7 +1679,6 @@ public sealed partial class MainViewModel : ObservableObject
         });
         var items = ServerSync.Compare(serverMods, localMods, new DiscoveryResult(AllMods(), [], []),
             direction == SyncDirection.GameMatchesServer ? localTarget : serverTarget, direction);
-        bool variant = Brand.Current.IsVariant;
         SyncLines.Clear();
         // Every mod on either side is listed (SMM's and hand-installed ones too): what will change first, then what needs
         // fixing by hand, then one-sided mods, then the ones already in sync.
@@ -1793,12 +1690,12 @@ public sealed partial class MainViewModel : ObservableObject
             _ => 3,
         };
         foreach (var i in items.OrderBy(i => Order(i.Status)).ThenBy(i => i.ModReference, StringComparer.OrdinalIgnoreCase))
-            SyncLines.Add(new SyncLine(i, variant));
+            SyncLines.Add(new SyncLine(i));
         _syncFor = (server, local, direction);
 
-        int toInstall = items.Count(i => i.Status == SyncStatus.Install || (variant && i.Status == SyncStatus.FromSmr));
+        int toInstall = items.Count(i => i.Status == SyncStatus.Install);
         int toRemove = items.Count(i => i.Status == SyncStatus.Remove);
-        int blocking = items.Count(i => i.Status is SyncStatus.BuildNotFound or SyncStatus.ManagedElsewhere || (!variant && i.Status == SyncStatus.FromSmr));
+        int blocking = items.Count(i => i.Status is SyncStatus.BuildNotFound or SyncStatus.ManagedElsewhere or SyncStatus.FromSmr);
         int oneSided = items.Count(i => i.Status is SyncStatus.ServerOnly or SyncStatus.ClientOnly);
         var (changing, other) = direction == SyncDirection.GameMatchesServer ? (local.Name, server.Name) : (server.Name, local.Name);
         SyncSummary = toInstall + toRemove + blocking == 0
@@ -1828,9 +1725,8 @@ public sealed partial class MainViewModel : ObservableObject
         var other = direction == SyncDirection.GameMatchesServer ? SelectedServer! : SelectedLocal!;
         var picked = SyncLines.Where(l => l.IsActionable && l.IsSelected).Select(l => l.Item).ToList();
         var installs = picked.Where(i => i.Status == SyncStatus.Install).Select(i => i.Build!).ToList();
-        var fromSmr = picked.Where(i => i.Status == SyncStatus.FromSmr && i.SmrVersion is not null).ToList();
         var removes = picked.Where(i => i.Status == SyncStatus.Remove).Select(i => i.ModReference).ToList();
-        if (installs.Count + fromSmr.Count + removes.Count == 0)
+        if (installs.Count + removes.Count == 0)
         {
             _dialogs.Info("Match", "Nothing is ticked.");
             return;
@@ -1838,7 +1734,6 @@ public sealed partial class MainViewModel : ObservableObject
         var targetMods = await Task.Run(() => { using var o = Open(target); return ModScanner.Scan(o.Install.FileSystem); });
         var text = $"Change {(target.IsServer ? "the server" : "your game")} '{target.Name}' to match '{other.Name}'?\n";
         if (installs.Count > 0) text += $"\nInstall: {string.Join(", ", installs.Select(b => $"{b.ModReference} {b.Tag}"))}";
-        if (fromSmr.Count > 0) text += $"\nInstall from SMR: {string.Join(", ", fromSmr.Select(i => $"{i.ModReference} {i.SmrVersion}"))}";
         if (removes.Count > 0) text += $"\nRemove: {string.Join(", ", removes)} (kept in the download cache)";
         if (DependentsWarning(targetMods, removes) is { } deps) text += "\n\n" + deps;
         if (target.IsServer) text += "\n\n" + ServerNote(target);
@@ -1847,7 +1742,6 @@ public sealed partial class MainViewModel : ObservableObject
         // The parts run one after another, with one result at the end.
         var steps = new List<string>();
         if (installs.Count > 0) steps.Add($"installing {installs.Count} dev build{(installs.Count == 1 ? "" : "s")}");
-        if (fromSmr.Count > 0) steps.Add($"installing {fromSmr.Count} mod{(fromSmr.Count == 1 ? "" : "s")} from SMR");
         if (removes.Count > 0) steps.Add($"removing {removes.Count} mod{(removes.Count == 1 ? "" : "s")}");
         int step = 0;
         void Next() => SyncStepText = $"Step {++step} of {steps.Count}: {steps[step - 1]}";
@@ -1857,12 +1751,6 @@ public sealed partial class MainViewModel : ObservableObject
             {
                 Next();
                 if (!await InstallBuildsAsync(target, installs)) return;
-            }
-            if (fromSmr.Count > 0)
-            {
-                Next();
-                await InstallFromSmrCoreAsync(fromSmr.Select(i => new Sdmm.Core.Smr.SmrRequest(i.ModReference,
-                    Sdmm.Core.Versioning.SemVersion.TryParse(i.SmrVersion, out var v) ? v : null)).ToList(), target, askFirst: false);
             }
             if (removes.Count > 0)
             {
@@ -2357,29 +2245,6 @@ public sealed partial class MainViewModel : ObservableObject
         if (!IsBusy) _ = RebuildRowsAsync(reuseScan: true);
     }
 
-    /// <summary>Raised after the download cache was actually cleared (not when the confirmation is declined).</summary>
-    public event Action? CacheCleared;
-
-    /// <summary>Flips the branding variant and remembers it. Returns the new state.</summary>
-    public bool ToggleVariant()
-    {
-        _config.Variant = !_config.Variant;
-        Brand.Current.IsVariant = _config.Variant;
-        SaveConfig();
-        Log(_config.Variant ? "Welcome to the Satisfactory Black Market." : "Back to the Satisfactory Dev Mod Manager.");
-        TakeOverCommand.NotifyCanExecuteChanged();
-        TakeOverAllCommand.NotifyCanExecuteChanged();
-        RemoveFromSmmProfilesCommand.NotifyCanExecuteChanged();
-        HandBackCommand.NotifyCanExecuteChanged();
-        HandBackAllCommand.NotifyCanExecuteChanged();
-        RefreshUpdateCount();
-        BrowseSmrCommand.NotifyCanExecuteChanged();
-        // Which mods are listed depends on it; rebuild so the list matches.
-        if (IsBusy) _selectionChangedWhileBusy = true;
-        else _ = RebuildRowsAsync(reuseScan: true);
-        return _config.Variant;
-    }
-
     // ---- modpacks ---------------------------------------------------------------------------------------------
     //
     // A modpack is a named list of mods and versions, not files: applying it picks each mod's zip for the target
@@ -2583,7 +2448,6 @@ public sealed partial class MainViewModel : ObservableObject
         _hiddenMismatch = _currentMismatch;
         ModpackMismatchText = ModpackMismatchDetail = "";
     }
-    public SmmState SmmSettings => _smm = SmmState.Load(_config.SmmDirectory);
 
     /// <summary>Captures the selected install as a modpack (every readable mod, with its version and side).</summary>
     public async Task<Sdmm.Core.Modpacks.Modpack?> CaptureModpackAsync(string name)
@@ -2703,23 +2567,6 @@ public sealed partial class MainViewModel : ObservableObject
         return all.Where(_smrMods.ContainsKey).ToDictionary(r => r, r => _smrMods[r], StringComparer.OrdinalIgnoreCase);
     }
 
-    /// <summary>
-    /// For a confirmation about to install mods from SMR: the ones SMR reports as broken or damaged on this install's
-    /// branch, as a paragraph to add. Null when there are none (or SMR listings are off).
-    /// </summary>
-    private async Task<string?> SmrWarningAsync(InstallItem item, IEnumerable<string> refs)
-    {
-        var list = refs.ToList();
-        if (list.Count == 0) return null;
-        var branch = BranchOf(item);
-        var reports = (await GetSmrInfoAsync(list)).Values.Select(m => Sdmm.Core.Smr.SmrReport.For(m, branch))
-            .OfType<Sdmm.Core.Smr.SmrReport>().OrderByDescending(r => r.Level).ThenBy(r => r.ModReference, StringComparer.OrdinalIgnoreCase).ToList();
-        return reports.Count == 0 ? null
-            : "⚠ SMR reports problems with:\n" + string.Join("\n", reports.Select(r =>
-                $"• {r.ModReference}: {(r.Level == Sdmm.Core.Smr.SmrReportLevel.Broken ? "broken" : "damaged")} on {r.BranchName}" +
-                (r.Note is { Length: > 0 } n ? $" ({n})" : "")));
-    }
-
     public Task ApplyModpackAsync(Sdmm.Core.Modpacks.Modpack pack, bool removeOthers) =>
         RunBusy($"Applying modpack '{pack.Name}'…", () => ApplyModpackCoreAsync(pack, removeOthers));
 
@@ -2732,7 +2579,6 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ApplyModpackCoreAsync(Sdmm.Core.Modpacks.Modpack pack, bool removeOthers)
     {
         var item = SelectedInstall ?? throw new InvalidOperationException("Pick a game or server first.");
-        bool variant = Brand.Current.IsVariant;
         var (info, installed) = await Task.Run(() =>
         {
             using var o = Open(item);
@@ -2745,35 +2591,10 @@ public sealed partial class MainViewModel : ObservableObject
         IReadOnlyList<ModBuild> Candidates(Sdmm.Core.Modpacks.ModpackMod m) =>
             Sdmm.Core.Modpacks.ModpackVersions.Candidates(all.TryGetValue(m.ModReference, out var dm) ? dm : null, m, info.Target);
 
-        // Newer versions than the pack saved: GitHub builds (following the pre-release setting) and, where SMR installs
-        // are available, SMR releases that fit this install.
-        using var smr = CreateSmr();
-        var smrVersions = new Dictionary<string, IReadOnlyList<Sdmm.Core.Smr.SmrVersion>>(StringComparer.OrdinalIgnoreCase);
-        async Task<IReadOnlyDictionary<string, IReadOnlyList<Sdmm.Core.Smr.SmrVersion>>> FetchSmr(IReadOnlyCollection<string> refs)
-        {
-            var missing = refs.Where(r => !smrVersions.ContainsKey(r)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-            if (missing.Count > 0)
-            {
-                var got = await smr.GetVersionsAsync(missing);
-                foreach (var r in missing) smrVersions[r] = got.TryGetValue(r, out var list) ? list : [];
-            }
-            return smrVersions;
-        }
+        // Newer versions than the pack saved: GitHub builds and imported zips (following the pre-release setting).
         var newer = wantedHere.Where(m => m.Source != Sdmm.Core.Modpacks.ModpackSource.Smr)
             .Select(m => Sdmm.Core.Modpacks.ModpackVersions.Newer(Candidates(m), m, IncludePrereleases))
             .OfType<Sdmm.Core.Modpacks.ModpackNewerVersion>().ToList();
-        var smrWanted = variant ? wantedHere.Where(m => m.Source == Sdmm.Core.Modpacks.ModpackSource.Smr).ToList() : [];
-        if (smrWanted.Count > 0)
-        {
-            Status = "Checking SMR for newer versions…";
-            await FetchSmr(smrWanted.Select(m => m.ModReference).ToList());
-            foreach (var m in smrWanted)
-                if (Sdmm.Core.Modpacks.ModpackVersions.Saved(m) is { } saved &&
-                    Sdmm.Core.Smr.SmrResolver.Newest(smrVersions[m.ModReference], info.Target, info.Changelist,
-                        m.Constraint is { } c && Sdmm.Core.Versioning.VersionRange.TryParse(c, out var r, out _) ? r : null) is { } nv &&
-                    nv.Version > saved)
-                    newer.Add(new Sdmm.Core.Modpacks.ModpackNewerVersion(m.ModReference, saved, nv.Version));
-        }
         var targets = new Dictionary<string, Sdmm.Core.Versioning.SemVersion>(StringComparer.OrdinalIgnoreCase);
         if (newer.Count > 0)
         {
@@ -2801,7 +2622,6 @@ public sealed partial class MainViewModel : ObservableObject
             SaveConfig();
             Log($"Modpack '{pack.Name}' now saves the newer versions of {string.Join(", ", entries.Select(m => m.ModReference))}.");
         }
-        var problems = new List<string>();
         var notFound = new List<string>();
 
         // Dev builds and imported zips, from the sources and imported zips SDMM knows. One that can't be found is left
@@ -2820,32 +2640,12 @@ public sealed partial class MainViewModel : ObservableObject
                 notFound.Add($"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {info.Target} build in {m.Repo}'s releases");
         }
 
-        // SMR mods: resolved with their dependencies (when SMR installs are available).
-        var smrMods = changes.Install.Where(m => m.Source == Sdmm.Core.Modpacks.ModpackSource.Smr).ToList();
-        Sdmm.Core.Smr.SmrInstallPlan? smrPlan = null;
-        if (!variant)
-            skipped.AddRange(smrMods.Select(m => $"{m.ModReference} (comes from SMR; install it with SMM)"));
-        else if (smrMods.Count > 0)
-        {
-            Status = "Resolving dependencies on SMR…";
-            var requests = smrMods.Select(m => new Sdmm.Core.Smr.SmrRequest(m.ModReference,
-                targets.TryGetValue(m.ModReference, out var t) ? t : Sdmm.Core.Modpacks.ModpackVersions.Saved(m),
-                m.Constraint is { } c && Sdmm.Core.Versioning.VersionRange.TryParse(c, out var range, out _) ? range : null)).ToList();
-            smrPlan = await Sdmm.Core.Smr.SmrResolver.ResolveAsync(requests, info.Target, info.Changelist, installed, FetchSmr);
-            problems.AddRange(smrPlan.Problems);
-        }
-        if (problems.Count > 0)
-        {
-            _dialogs.Error("Can't apply the modpack", string.Join("\n\n", problems.Select(p => "• " + p)));
-            return;
-        }
-        var smrInstall = smrPlan?.ToInstall ?? [];
-        // A modpack's own dependencies may already be in the pack as GitHub builds; don't fetch those from SMR too.
-        smrInstall = smrInstall.Where(v => !builds.Any(b => b.ModReference.Equals(v.ModReference, StringComparison.OrdinalIgnoreCase))).ToList();
-        var takeOver = (smrPlan?.TakeOver ?? []).Where(r => smrInstall.Any(v => v.ModReference.Equals(r, StringComparison.OrdinalIgnoreCase))).ToList();
-        var remove = changes.Remove.Where(r => !smrInstall.Any(v => v.ModReference.Equals(r, StringComparison.OrdinalIgnoreCase))).ToList();
+        // Mods from SMR are SMM's to install.
+        skipped.AddRange(changes.Install.Where(m => m.Source == Sdmm.Core.Modpacks.ModpackSource.Smr)
+            .Select(m => $"{m.ModReference} (comes from SMR; install it with SMM)"));
+        var remove = changes.Remove;
 
-        if (builds.Count + smrInstall.Count + remove.Count == 0)
+        if (builds.Count + remove.Count == 0)
         {
             SaveNewerVersions(changes.Unchanged);
             _dialogs.Info("Apply modpack", (notFound.Count > 0
@@ -2856,55 +2656,32 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         // One confirmation for everything.
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var profiles = takeOver.SelectMany(r => SmmProfileEditor.ProfilesListing(_smm, r)).Distinct().ToList();
-        if (profiles.Count > 0 && SmmProfileEditor.FindRunningSmm() is { Count: > 0 } running)
-        {
-            _dialogs.Error("Close SMM first", $"Applying this modpack replaces mods SMM installed, which also removes them from your SMM profiles, and SMM is running ({string.Join(", ", running)}). Close SMM, then try again. Nothing was changed.");
-            return;
-        }
         string Current(string modRef) => installed.FirstOrDefault(i => i.ModReference.Equals(modRef, StringComparison.OrdinalIgnoreCase))?.Descriptor?.EffectiveVersion is { } v ? $" (replaces {v})" : "";
         var text = new System.Text.StringBuilder($"Apply '{pack.Name}' to '{item.Name}' ({info.Target})?\n");
         foreach (var b in builds) text.Append($"\n• {b.ModReference} {b.Tag} from {(b.IsImported ? "an imported zip" : b.RepoFullName)}{Current(b.ModReference)}");
-        foreach (var v in smrInstall) text.Append($"\n• {v.ModReference} {v.Version} from SMR{Current(v.ModReference)}");
         if (remove.Count > 0) text.Append($"\n\nRemove (not in the modpack): {string.Join(", ", remove)}");
         if (DependentsWarning(installed, remove) is { } depWarning) text.Append("\n\n" + depWarning);
         if (notFound.Count > 0)
             text.Append($"\n\nCan't be installed, left out:\n{string.Join("\n", notFound.Select(n => "• " + n))}\nMods that need them won't load until they're installed.");
         if (skipped.Count > 0) text.Append($"\n\nSkipped: {string.Join(", ", skipped)}");
-        if (await SmrWarningAsync(item, smrInstall.Select(v => v.ModReference)) is { } smrWarning) text.Append("\n\n" + smrWarning);
         if (changes.KeptForeign.Count > 0) text.Append($"\n\nLeft alone (not in the modpack, but installed by SMM, the host or by hand): {string.Join(", ", changes.KeptForeign)}");
-        if (takeOver.Count > 0) text.Append($"\n\nTaken over first: {string.Join(", ", takeOver)}" + (profiles.Count > 0 ? $" (also removed from SMM profiles {string.Join(", ", profiles)})" : ""));
-        if (DiskSpaceWarning(item, smrInstall.Sum(v => v.Targets[info.Target].Size ?? 0) + builds.Sum(b => b.Assets[info.Target].Size)) is { } space)
+        if (DiskSpaceWarning(item, builds.Sum(b => b.Assets[info.Target].Size)) is { } space)
             text.Append("\n\n" + space);
         if (item.IsServer) text.Append("\n\n" + ServerNote(item));
         if (!_dialogs.Confirm("Apply modpack", text.ToString())) return;
 
-        // Check the server can be changed, download and run the VirusTotal check before any takeover, so stopping at any
-        // of them (a locked server, a failed download, a warning) changes nothing.
+        // Check the server can be changed, download and run the VirusTotal check first, so stopping at any of them (a
+        // locked server, a failed download, a warning) changes nothing.
         using (var probe = await Task.Run(() => Open(item)))
             if (!await Task.Run(() => EnsureServerWritable(item, probe.Install))) return;
         var cache = CreateCache();
         var installRequests = await DownloadBuildsAsync(builds, info.Target, cache);
-        foreach (var v in smrInstall)
-        {
-            Status = $"Downloading {v.ModReference} {v.Version}…";
-            var pkg = await cache.GetSmrAsync(smr, v, info.Target);
-            installRequests.Add(new InstallRequest(pkg, new PackageSource(SmrSourcePrefix + v.ModReference, "v" + v.Version, Path.GetFileName(pkg.ZipPath))));
-        }
         if (!await VirusTotalGateAsync(installRequests)) return;
-
-        if (takeOver.Count > 0)
-        {
-            var adopted = await AdoptAsync(item, takeOver);
-            if (adopted.Count < takeOver.Count) return;
-            ReportStillHeldBySmm(await RemoveFromSmmProfilesAsync(item, adopted, profiles));
-        }
 
         using var opened = await Task.Run(() => Open(item));
         _smm = SmmState.Load(_config.SmmDirectory);
         // Installs, then removals.
-        if (installRequests.Count > 0 && !await InstallRequestsAsync(item, opened, installRequests, cache, takeOver.Count == 0 ? installed : null, virusTotalChecked: true)) return;
+        if (installRequests.Count > 0 && !await InstallRequestsAsync(item, opened, installRequests, cache, installed, virusTotalChecked: true)) return;
         if (remove.Count > 0)
         {
             await Task.Run(() =>
@@ -2964,25 +2741,10 @@ public sealed partial class MainViewModel : ObservableObject
         return low.Count == 0 ? null : $"Low disk space: {string.Join(", ", low.Distinct())}; this needs about {need / 1048576.0:0} MB.";
     }
 
-    // ---- installing from SMR ----------------------------------------------------------------------------------
-    //
-    // Search SMR, install a mod with its dependencies into
-    // the selected game or server, and update installed mods. SMR's terms allow downloading for personal use; SDMM
-    // only downloads on an explicit install, keeps the zips in its local cache and never shares them.
+    // ---- SMR and updates ----------------------------------------------------------------------------------------
 
     /// <summary>Marker SourceRepo prefix for mods installed from SMR ("ficsit.app/AutoTrains").</summary>
     public const string SmrSourcePrefix = ServerSync.SmrSourcePrefix;
-
-    /// <summary>Opens the SMR browser window (implemented by the main window).</summary>
-    public event Action? BrowseSmrRequested;
-
-    private bool CanBrowseSmr() => Brand.Current.IsVariant;
-
-    [RelayCommand(CanExecute = nameof(CanBrowseSmr))]
-    private void BrowseSmr() => BrowseSmrRequested?.Invoke();
-
-    /// <summary>A new SMR client; the caller disposes it.</summary>
-    public Sdmm.Core.Smr.SmrClient CreateSmr() => new();
 
     /// <summary>The selected install's platform and game build, for showing which SMR versions fit.</summary>
     public async Task<(ModTarget Target, long Changelist)?> GetSelectedTargetAsync()
@@ -3000,24 +2762,11 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Mod references installed in the selected install, with versions (for the SMR browser's "Installed" tags).</summary>
-    public IReadOnlyDictionary<string, string> InstalledVersions =>
-        Mods.Where(r => r.Installed?.Descriptor is not null)
-            .GroupBy(r => r.ModReference, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => g.First().Installed!.Descriptor!.EffectiveVersion.ToString(), StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>Installs SMR mods (and what they need) into the selected install. Used by the SMR browser and details panel.</summary>
-    public Task InstallFromSmrAsync(IReadOnlyList<Sdmm.Core.Smr.SmrRequest> requests) =>
-        RunBusy(requests.Count == 1 ? $"Installing {requests[0].ModReference} from SMR…" : "Installing from SMR…", () => InstallFromSmrCoreAsync(requests));
-
     /// <summary>Dev builds with a newer build in your sources (GitHub releases or imported zips).</summary>
     private List<ModRow> DevUpdates() => Mods.Where(r => r is { State: ModState.UpdateAvailable, IsFromSmr: false } && r.Latest is not null).ToList();
 
-    /// <summary>Mods SMR has a newer release of (when SMR installs are available).</summary>
-    private List<ModRow> SmrUpdates() => Brand.Current.IsVariant ? Mods.Where(r => r.SmrUpdateVersion is not null).ToList() : [];
-
     /// <summary>How many listed mods have an update; the Update all button shows it and is only clickable above 0.</summary>
-    public int UpdateCount => DevUpdates().Select(r => r.ModReference).Union(SmrUpdates().Select(r => r.ModReference), StringComparer.OrdinalIgnoreCase).Count();
+    public int UpdateCount => DevUpdates().Count;
 
     public string UpdateAllText => UpdateCount == 0 ? "Up to date" : $"Update all ({UpdateCount})";
 
@@ -3030,643 +2779,20 @@ public sealed partial class MainViewModel : ObservableObject
 
     private bool CanUpdateAll() => !IsBusy && SelectedInstall is not null && UpdateCount > 0;
 
-    /// <summary>
-    /// Updates every listed mod that has one: dev builds to the newest build in your sources, and (when SMR installs
-    /// are available) mods to SMR's newest release that fits. Each part shows what it will change before doing it.
-    /// </summary>
+    /// <summary>Updates every listed dev build that has a newer build in your sources, after showing what will change.</summary>
     [RelayCommand(CanExecute = nameof(CanUpdateAll))]
     private Task UpdateAllAsync() => RunBusy("Updating mods…", async () =>
     {
         EnsureRowsMatchSelection();
         var item = SelectedInstall!;
         var dev = DevUpdates();
-        var smrRefs = SmrUpdates().Select(r => r.ModReference).Where(r => dev.All(d => !d.ModReference.Equals(r, StringComparison.OrdinalIgnoreCase))).ToList();
         if (dev.Count > 0)
         {
             var list = string.Join("\n", dev.Select(r => $"• {r.ModReference}: {r.Installed?.Descriptor?.EffectiveVersion} → {r.Latest!.Build.Tag}"));
             if (_dialogs.Confirm("Update all", $"Update these dev builds in '{item.Name}'?\n\n{list}") && await InstallBuildsAsync(item, dev.Select(r => r.Latest!.Build).ToList()))
                 await RefreshAfterChangeAsync(item);
         }
-        if (smrRefs.Count > 0)
-            await InstallFromSmrCoreAsync(smrRefs.Select(r => new Sdmm.Core.Smr.SmrRequest(r)).ToList());
     });
-
-    private async Task InstallFromSmrCoreAsync(IReadOnlyList<Sdmm.Core.Smr.SmrRequest> requests, InstallItem? target = null, bool askFirst = true)
-    {
-        var item = target ?? SelectedInstall ?? throw new InvalidOperationException("Pick a game or server first.");
-        if (requests.Count == 0) return;
-        using var smr = CreateSmr();
-
-        // Read the install and work out what to install.
-        var cachedMods = CachedRemoteMods(item);
-        var (info, installed) = await Task.Run(() =>
-        {
-            using var o = Open(item);
-            return (o.Install.Detect(), cachedMods ?? ModScanner.Scan(o.Install.FileSystem));
-        });
-        Status = "Resolving dependencies on SMR…";
-        var plan = await Sdmm.Core.Smr.SmrResolver.ResolveAsync(requests, info.Target, info.Changelist, installed,
-            async refs => await smr.GetVersionsAsync(refs));
-        if (plan.Problems.Count > 0)
-        {
-            _dialogs.Error("Can't install from SMR", string.Join("\n\n", plan.Problems.Select(p => "• " + p)));
-            Log("SMR install refused: " + string.Join(" | ", plan.Problems));
-            return;
-        }
-        if (plan.ToInstall.Count == 0)
-        {
-            _dialogs.Info("Install from SMR", "Everything is already up to date.");
-            return;
-        }
-
-        // Confirm, including any takeovers (and the SMM profile changes they bring).
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var profiles = plan.TakeOver.SelectMany(r => SmmProfileEditor.ProfilesListing(_smm, r)).Distinct().ToList();
-        if (profiles.Count > 0 && SmmProfileEditor.FindRunningSmm() is { Count: > 0 } running)
-        {
-            _dialogs.Error("Close SMM first",
-                $"This replaces mods SMM installed, which also removes them from your SMM profiles ({string.Join(", ", profiles)}), and SMM is running ({string.Join(", ", running)}). " +
-                "SMM keeps its profiles in memory and would undo the change.\n\nClose SMM, then try again. Nothing was changed.");
-            return;
-        }
-        long bytes = plan.ToInstall.Sum(v => v.Targets[info.Target].Size ?? 0);
-        var text = new System.Text.StringBuilder($"Install into '{item.Name}' from SMR ({bytes / 1048576.0:0.0} MB):\n");
-        foreach (var v in plan.ToInstall)
-        {
-            var current = installed.FirstOrDefault(m => m.ModReference.Equals(v.ModReference, StringComparison.OrdinalIgnoreCase))?.Descriptor?.EffectiveVersion;
-            bool asked = requests.Any(r => r.ModReference.Equals(v.ModReference, StringComparison.OrdinalIgnoreCase));
-            text.Append($"\n• {v.ModReference} {v.Version}{(v.IsRelease ? "" : $" ({v.Stability})")}" +
-                        (current is null ? "" : $" (replaces {current})") + (asked ? "" : " — needed by another mod"));
-        }
-        if (plan.TakeOver.Count > 0)
-            text.Append($"\n\n{string.Join(", ", plan.TakeOver)} {(plan.TakeOver.Count == 1 ? "is" : "are")} currently managed by SMM or installed by hand; " +
-                        $"{Product.Short} takes " + (plan.TakeOver.Count == 1 ? "it" : "them") + " over first" +
-                        (profiles.Count > 0 ? $" and removes {(plan.TakeOver.Count == 1 ? "it" : "them")} from your SMM profiles ({string.Join(", ", profiles)}; profiles.json is backed up)." : "."));
-        if (item.IsServer) text.Append("\n\n" + ServerNote(item));
-        if (DiskSpaceWarning(item, bytes) is { } space) text.Append("\n\n" + space);
-        // SMR's own reports of mods that don't work with the current game: always asked about.
-        var smrWarning = await SmrWarningAsync(item, plan.ToInstall.Select(v => v.ModReference));
-        if (smrWarning is not null) text.Append("\n\n" + smrWarning);
-        // A caller that already confirmed (server sync) still gets asked when dependencies, takeovers or SMR warnings were added.
-        bool extra = plan.ToInstall.Count > requests.Count || plan.TakeOver.Count > 0 || smrWarning is not null;
-        if ((askFirst || extra) && !_dialogs.Confirm("Install from SMR", text.ToString())) return;
-
-        // Check the server can be changed and download (verified against SMR's hashes) before any takeover, so a locked
-        // server or a failed download changes nothing.
-        using (var probe = await Task.Run(() => Open(item)))
-            if (!await Task.Run(() => EnsureServerWritable(item, probe.Install))) return;
-        var cache = CreateCache();
-        var installRequests = new List<InstallRequest>();
-        foreach (var v in plan.ToInstall)
-        {
-            var t = v.Targets[info.Target];
-            Status = $"Downloading {v.ModReference} {v.Version}…";
-            Log($"{v.ModReference}: getting {v.Version} ({(t.Size ?? 0) / 1048576.0:0.0} MB) from SMR");
-            var pkg = await cache.GetSmrAsync(smr, v, info.Target);
-            installRequests.Add(new InstallRequest(pkg, new PackageSource(SmrSourcePrefix + v.ModReference, "v" + v.Version, Path.GetFileName(pkg.ZipPath))));
-        }
-
-        if (plan.TakeOver.Count > 0)
-        {
-            var adopted = await AdoptAsync(item, plan.TakeOver);
-            if (adopted.Count < plan.TakeOver.Count) return; // AdoptAsync explained why
-            ReportStillHeldBySmm(await RemoveFromSmmProfilesAsync(item, adopted, profiles));
-        }
-
-        // Install with the usual checks.
-        using var opened = await Task.Run(() => Open(item));
-        _smm = SmmState.Load(_config.SmmDirectory);
-        if (await InstallRequestsAsync(item, opened, installRequests, cache, plan.TakeOver.Count == 0 ? installed : null))
-            Log($"Installed from SMR into {item.Name}: {string.Join(", ", plan.ToInstall.Select(v => $"{v.ModReference} {v.Version}"))}.");
-        await RefreshAfterChangeAsync(item);
-        await LoadSmrAsync(refreshAll: false);
-    }
-
-    // ---- takeover -----------------------------------------------------------------------------------------------
-    //
-    // Takes mods installed by SMM, a host's tool or by hand under SDMM's management. Every use is confirmed with its
-    // consequences spelled out.
-
-    private bool CanTakeOver(ModRow? row) => !IsBusy && Brand.Current.IsVariant && row?.CanTakeOver == true;
-
-    [RelayCommand(CanExecute = nameof(CanTakeOver))]
-    private Task TakeOverAsync(ModRow? row) => RunBusy($"Taking over {row?.ModReference}…", () => TakeOverRowsAsync([row!]));
-
-    private bool CanTakeOverAll() => !IsBusy && Brand.Current.IsVariant && Mods.Any(r => r.CanTakeOver);
-
-    [RelayCommand(CanExecute = nameof(CanTakeOverAll))]
-    private Task TakeOverAllAsync() => RunBusy("Taking over mods…", async () =>
-    {
-        var all = Mods.Where(r => r.CanTakeOver).ToList();
-        var mine = all.Where(r => r.IsInYourSources).ToList();
-        // Only a real choice is asked: when every candidate is in your sources (or none is), both answers are the same.
-        if (mine.Count > 0 && mine.Count < all.Count)
-        {
-            var others = all.Except(mine).Select(r => r.ModReference).ToList();
-            var choice = _dialogs.Choose("Take over all",
-                $"{all.Count} mods here are managed by SMM, the host or a hand copy. Which should {Product.Short} take over?",
-                [
-                    ($"Only mods in your sources ({mine.Count})",
-                     "The mods you also get from your GitHub sources or imported zips: " + string.Join(", ", mine.Select(r => r.ModReference)) + ". Everything else stays with its manager."),
-                    ($"Every mod here ({all.Count})",
-                     "Also the mods only another manager installed: " + string.Join(", ", others) + $". {Product.Short} then installs and updates them from SMR."),
-                ]);
-            if (choice is null) return;
-            if (choice == 0) all = mine;
-        }
-        await TakeOverRowsAsync(all);
-    });
-
-    /// <summary>
-    /// Takes the mods over, then removes them from every SMM profile that lists them, so SMM doesn't put them back.
-    /// In that order: a mod dropped from a profile while it still carries SMM's marker would be deleted by SMM's next
-    /// apply. Editing profiles needs SMM closed, which is checked before anything changes.
-    /// </summary>
-    private async Task TakeOverRowsAsync(IReadOnlyList<ModRow> rows)
-    {
-        EnsureRowsMatchSelection();
-        if (rows.Count == 0) return;
-        var item = SelectedInstall!;
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var refs = rows.Select(r => r.ModReference).ToList();
-        var profiles = refs.SelectMany(r => SmmProfileEditor.ProfilesListing(_smm, r)).Distinct().ToList();
-        if (profiles.Count > 0 && SmmProfileEditor.FindRunningSmm() is { Count: > 0 } running)
-        {
-            _dialogs.Error("Close SMM first",
-                $"Taking over also removes the mods from your SMM profiles ({string.Join(", ", profiles)}), and SMM is running ({string.Join(", ", running)}). " +
-                "SMM keeps its profiles in memory and would undo the change.\n\nClose SMM, then take over again. Nothing was changed.");
-            return;
-        }
-        var title = rows.Count == 1 ? "Take over " + rows[0].ModReference : $"Take over {rows.Count} mods";
-        if (!_dialogs.Confirm(title, TakeOverWarning(item, rows, profiles, PredictHeldBySmm(item, refs)))) return;
-
-        var adopted = await AdoptAsync(item, refs);
-        // Always checked, even with no profile listing them: a mod can be in SMM's hands purely as a dependency.
-        var held = adopted.Count > 0 ? await RemoveFromSmmProfilesAsync(item, adopted, profiles) : [];
-        await RefreshAfterChangeAsync(item);
-        ReportStillHeldBySmm(held);
-    }
-
-    private bool CanRemoveFromSmmProfiles(ModRow? row) =>
-        !IsBusy && Brand.Current.IsVariant && row?.Problems.Any(p => p.Code == "SMM_WILL_REPLACE") == true;
-
-    /// <summary>For a mod SDMM already manages but an SMM profile still lists: take it out of those profiles.</summary>
-    [RelayCommand(CanExecute = nameof(CanRemoveFromSmmProfiles))]
-    private Task RemoveFromSmmProfilesAsync(ModRow? row) => RunBusy($"Removing {row?.ModReference} from SMM profiles…", async () =>
-    {
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var profiles = SmmProfileEditor.ProfilesListing(_smm, row!.ModReference);
-        if (profiles.Count == 0)
-        {
-            // Only the lockfile has it: it's a dependency of something, or a leftover from before.
-            var lockOnly = await RemoveFromSmmProfilesAsync(SelectedInstall!, [row.ModReference], []);
-            // Re-check its "SMM will replace it" warning against the edited lockfile (the last read still has it).
-            MarkChanged([row.ModReference]);
-            await RefreshAfterChangeAsync();
-            if (lockOnly.Count > 0) ReportStillHeldBySmm(lockOnly);
-            else Log($"{row.ModReference}: cleared from SMM's lockfile; SMM no longer replaces it.");
-            return;
-        }
-        if (!_dialogs.Confirm("Remove from SMM profiles",
-                $"Remove {row.ModReference} from these SMM profiles: {string.Join(", ", profiles)}?\n\n" +
-                "SMM then stops putting its version back over the dev build. profiles.json is backed up first. SMM must be closed."))
-            return;
-        var held = await RemoveFromSmmProfilesAsync(SelectedInstall!, [row.ModReference], profiles);
-        MarkChanged([row.ModReference]); // its "SMM will replace it" warning depends on the profiles just edited
-        await RefreshAfterChangeAsync();
-        ReportStillHeldBySmm(held);
-    });
-
-    /// <summary>
-    /// Removes the mods from SMM's profiles, then checks this install: a mod that another mod in one of its SMM profiles
-    /// still requires comes back with that mod, and is reported. For the rest, the leftover entries in the profiles'
-    /// lockfiles here are cleared, since SMM rebuilds those on its next apply anyway.
-    /// Returns the mods still held by SMM, with the mods that need them.
-    /// </summary>
-    private async Task<IReadOnlyList<(string Mod, IReadOnlyList<string> NeededBy)>> RemoveFromSmmProfilesAsync(
-        InstallItem item, IReadOnlyList<string> modRefs, IReadOnlyList<string> profiles)
-    {
-        if (profiles.Count > 0)
-        {
-            try
-            {
-                var edit = SmmProfileEditor.RemoveMods(_smm.Directory, modRefs);
-                if (edit.Profiles.Count > 0)
-                    Log($"Removed {string.Join(", ", modRefs)} from SMM profiles {string.Join(", ", edit.Profiles)} (backup: {edit.BackupPath}).");
-                if (edit.Removed is { Count: > 0 } removedEntries)
-                    await Task.Run(() => RecordRemovedProfiles(item, removedEntries));
-            }
-            catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
-            {
-                Log("SMM profiles not changed: " + ex.Message);
-                _dialogs.Error("SMM profiles not changed",
-                    $"{ex.Message}\n\nThe mods are managed by {Product.Short} now, but SMM may put its version back. Use Remove from SMM profiles on the mod once that's fixed.");
-                _smm = SmmState.Load(_config.SmmDirectory);
-                return [];
-            }
-            _smm = SmmState.Load(_config.SmmDirectory);
-        }
-        if (item.IsRemote) return []; // SMM's link between installs and profiles is only read for local installs
-
-        var smm = _smm;
-        return await Task.Run(() =>
-        {
-            using var opened = Open(item);
-            var fs = opened.Install.FileSystem;
-            var installed = ModScanner.Scan(fs);
-            var attached = smm.FindInstallations(item.Config.Path).Select(i => i.Profile).Distinct().ToList();
-            var held = new List<(string, IReadOnlyList<string>)>();
-            var free = new List<string>();
-            foreach (var r in modRefs)
-            {
-                var neededBy = SmmProfileEditor.RequiredBy(smm, attached, installed, r);
-                if (neededBy.Count > 0) held.Add((r, neededBy));
-                else free.Add(r);
-            }
-            foreach (var path in SmmProfileEditor.RemoveFromLockfiles(fs, attached, free))
-                Log($"Cleared {string.Join(", ", free)} from SMM's lockfile {path} (SMM rebuilds it on its next apply).");
-            return (IReadOnlyList<(string, IReadOnlyList<string>)>)held;
-        });
-    }
-
-    /// <summary>Saves the SMM profile entries a takeover removed into each mod's SDMM marker, for a later hand-back.</summary>
-    private void RecordRemovedProfiles(InstallItem item, IReadOnlyDictionary<string, IReadOnlyList<SmmProfileEntry>> removed)
-    {
-        try
-        {
-            using var o = Open(item);
-            var fs = o.Install.FileSystem;
-            foreach (var m in removed.Keys.SelectMany(r => ModScanner.ScanMod(fs, r)).Where(m => m.Owner == ModOwner.Sdmm && m.Marker is not null))
-            {
-                var marker = m.Marker!;
-                var entries = (marker.PreviousSmmProfiles ?? []).Concat(removed[m.ModReference])
-                    .GroupBy(e => e.Profile).Select(g => g.Last()).ToList();
-                marker.PreviousSmmProfiles = entries;
-                fs.WriteAllText(InstallPaths.Combine(m.Folder, SdmmMarker.FileName), marker.ToJson());
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
-        {
-            // Not fatal: a hand-back then uses SMM's default entry instead of the exact one.
-            Log("Couldn't record the removed SMM profile entries: " + ex.Message);
-        }
-    }
-
-    // ---- hand back ----------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// Whether the row can be handed back here: to the host or a hand copy anywhere (it only removes SDMM's marker), to
-    /// SMM only on a game on this PC (SMM's settings for remote servers aren't read).
-    /// </summary>
-    private bool HandBackPossible(ModRow r) => r.HandBackTo != HandBackKind.None;
-
-    private bool CanHandBack(ModRow? row) => !IsBusy && Brand.Current.IsVariant && row is not null && HandBackPossible(row);
-
-    /// <summary>Gives a mod back to whoever managed it before (the reverse of a takeover). See <see cref="HandBackRowsAsync"/>.</summary>
-    [RelayCommand(CanExecute = nameof(CanHandBack))]
-    private Task HandBackAsync(ModRow? row) => RunBusy($"Handing {row?.ModReference} back…", () => HandBackRowsAsync([row!]));
-
-    private bool CanHandBackAll() => !IsBusy && Brand.Current.IsVariant && Mods.Any(HandBackPossible);
-
-    [RelayCommand(CanExecute = nameof(CanHandBackAll))]
-    private Task HandBackAllAsync() => RunBusy("Handing mods back…", () => HandBackRowsAsync(Mods.Where(HandBackPossible).ToList()));
-
-    /// <summary>Listed mods SDMM manages because of a takeover or an SMR install (asked about when leaving the variant).</summary>
-    public IReadOnlyList<ModRow> VariantManagedMods => Mods.Where(r => r.HasVariantOrigin).ToList();
-
-    /// <summary>Of the listed mods, those that can be handed back here.</summary>
-    public IReadOnlyList<ModRow> HandBackCandidates => Mods.Where(HandBackPossible).ToList();
-
-    /// <summary>The game or server the list shows, for messages.</summary>
-    public string? ListedInstallName => SelectedInstall?.Name;
-
-    /// <summary>
-    /// Hands mods back: the ones taken over from the host or a hand copy by removing SDMM's marker, then the rest to SMM.
-    /// </summary>
-    private async Task HandBackRowsAsync(IReadOnlyList<ModRow> rows)
-    {
-        EnsureRowsMatchSelection();
-        var item = SelectedInstall!;
-        var release = rows.Where(r => r.HandBackTo == HandBackKind.Release).ToList();
-        var toSmm = rows.Where(r => r.HandBackTo == HandBackKind.Smm).ToList();
-        if (release.Count > 0) await ReleaseRowsAsync(item, release, moreToSmm: toSmm.Count);
-        if (toSmm.Count > 0) await HandBackToSmmAsync(toSmm);
-    }
-
-    /// <summary>
-    /// Gives mods taken over from a host's tool or a hand copy back by removing SDMM's marker; the folder is left as it
-    /// was before the takeover. A host's own mod tool sees it as it did then (if the host keeps its own records, SDMM
-    /// never changed them).
-    /// </summary>
-    private async Task ReleaseRowsAsync(InstallItem item, IReadOnlyList<ModRow> rows, int moreToSmm)
-    {
-        var names = string.Join(", ", rows.Select(r => r.ModReference));
-        var updated = rows.Where(r => r.Installed?.Marker is { } m && m.Sha256 != SdmmMarker.AdoptedSha256).Select(r => r.ModReference).ToList();
-        var text = new System.Text.StringBuilder(
-            $"Hand {names} back to {(item.IsServer ? "the host" : "being hand-installed")}?\n\n" +
-            $"{Product.Short} stops managing " + (rows.Count == 1 ? "it" : "them") + ": its marker is removed and the files stay as they are, so " +
-            (item.IsServer ? "your host's panel (or whoever installed " + (rows.Count == 1 ? "it" : "them") + ") is in charge again." : "it's a hand-installed mod again."));
-        if (updated.Count > 0)
-            text.Append($"\n\n{Product.Short} updated {string.Join(", ", updated)} since taking {(updated.Count == 1 ? "it" : "them")} over, so that's the version left behind, not the one the host installed.");
-        if (moreToSmm > 0) text.Append($"\n\n{moreToSmm} other mod{(moreToSmm == 1 ? " goes" : "s go")} back to SMM next; that's asked separately.");
-        if (!_dialogs.Confirm(item.IsServer ? "Hand back to the host" : "Stop managing", text.ToString())) return;
-
-        var failed = new List<string>();
-        await Task.Run(() =>
-        {
-            using var o = Open(item);
-            if (!EnsureServerWritable(item, o.Install)) { failed.Add("• The Mods folder can't be changed right now."); return; }
-            var installer = new Installer(Log);
-            foreach (var r in rows)
-            {
-                try
-                {
-                    installer.Release(o.Install, r.ModReference);
-                    MarkChanged([r.ModReference]);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-                {
-                    failed.Add($"• {r.ModReference}: {ex.Message}");
-                }
-            }
-        });
-        await RefreshAfterChangeAsync(item);
-        if (failed.Count > 0) _dialogs.Error("Some mods weren't handed back", string.Join("\n", failed));
-    }
-
-    /// <summary>
-    /// Hands mods back to SMM: first adds them to SMM's profiles (the exact entries a takeover removed, else SMM's own
-    /// default for this game's profile), then swaps SDMM's folder marker for SMM's. Profiles first, because SMM deletes
-    /// .smm-marked folders its profile doesn't list. Local games SMM manages only; SMM must be closed.
-    /// </summary>
-    private async Task HandBackToSmmAsync(IReadOnlyList<ModRow> rows)
-    {
-        var item = SelectedInstall!;
-        if (rows.Count == 0) return;
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var attached = _smm.FindInstallations(item.Config.Path).Where(i => !i.Vanilla).Select(i => i.Profile).Distinct().ToList();
-        if (attached.Count == 0)
-        {
-            _dialogs.Error("Hand back to SMM",
-                $"SMM doesn't manage '{item.Name}' (it isn't in SMM's list of installs, or it's set to vanilla). Add it in SMM and pick a profile for it, then hand the mods back.");
-            return;
-        }
-        if (SmmProfileEditor.FindRunningSmm() is { Count: > 0 } running)
-        {
-            _dialogs.Error("Close SMM first", $"Handing mods back edits SMM's profiles, and SMM is running ({string.Join(", ", running)}). Close SMM, then try again. Nothing was changed.");
-            return;
-        }
-
-        var (info, installed) = await Task.Run(() => { using var o = Open(item); return (o.Install.Detect(), ModScanner.Scan(o.Install.FileSystem)); });
-        var refs = rows.Select(r => r.ModReference).ToList();
-        var entries = new Dictionary<string, IReadOnlyList<SmmProfileEntry>>(StringComparer.OrdinalIgnoreCase);
-        foreach (var r in rows)
-        {
-            var recorded = r.Installed?.Marker?.PreviousSmmProfiles;
-            entries[r.ModReference] = recorded is { Count: > 0 }
-                ? recorded
-                : attached.Select(p => new SmmProfileEntry { Profile = p, Version = SmmProfileEditor.DefaultConstraint, Enabled = true }).ToList();
-        }
-
-        // Update to SMM's newest first. The takeover took these out of SMM's lockfile, so SMM's next apply picks the
-        // newest SMR release the profile allows and replaces anything else; doing it here means SMM finds it already
-        // installed (same hash) and the game is up to date right away.
-        var updates = await PlanHandBackUpdatesAsync(rows, entries, info, installed);
-        var updateRefs = updates.Updates.Select(v => v.ModReference).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var devBuilds = rows.Where(r => r.Installed?.Marker is { } m && !r.IsFromSmr && !m.IsAdoptedCopy && !updateRefs.Contains(r.ModReference))
-            .Select(r => r.ModReference).ToList();
-        // SMM installs a mod's dependencies with it, replacing SDMM's copies of them.
-        var deps = installed.Where(m => refs.Contains(m.ModReference, StringComparer.OrdinalIgnoreCase) && m.Descriptor is not null)
-            .SelectMany(m => m.Descriptor!.Plugins.Where(d => !d.Optional && d.Enabled).Select(d => d.Name))
-            .Where(d => !refs.Contains(d, StringComparer.OrdinalIgnoreCase) && installed.Any(i => i.ModReference.Equals(d, StringComparison.OrdinalIgnoreCase) && i.Owner == ModOwner.Sdmm))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-
-        var profilesUsed = entries.Values.SelectMany(e => e.Select(x => x.Profile)).Distinct().ToList();
-        var text = new System.Text.StringBuilder($"Hand {(rows.Count == 1 ? rows[0].ModReference : $"{rows.Count} mods")} back to SMM?\n\n");
-        text.Append($"SMM manages {(rows.Count == 1 ? "it" : "them")} from then on: {(rows.Count == 1 ? "it's" : "they're")} added to your SMM profile{(profilesUsed.Count == 1 ? "" : "s")} {string.Join(", ", profilesUsed)} " +
-                    $"(profiles.json is backed up first), and {Product.Short}'s folder marker is swapped for SMM's. The files aren't changed.");
-        if (updates.Updates.Count > 0)
-            text.Append($"\n\nFirst, {Product.Short} updates these to the newest SMR release your SMM profile allows (SMM would do the same on its next apply):\n" +
-                        string.Join("\n", updates.Updates.Select(v =>
-                        {
-                            var current = installed.FirstOrDefault(m => m.ModReference.Equals(v.ModReference, StringComparison.OrdinalIgnoreCase));
-                            bool dev = current?.Marker is { } m && !m.IsAdoptedCopy && m.SourceRepo?.StartsWith(SmrSourcePrefix, StringComparison.OrdinalIgnoreCase) != true;
-                            return $"• {v.ModReference}: {current?.Descriptor?.EffectiveVersion}{(dev ? " (dev build)" : "")} → {v.Version}";
-                        })));
-        foreach (var note in updates.Notes) text.Append("\n\n" + note);
-        if (devBuilds.Count > 0)
-            text.Append($"\n\nDev builds: {string.Join(", ", devBuilds)}. SMM replaces {(devBuilds.Count == 1 ? "it" : "them")} with the published SMR version the next time it applies the profile.");
-        if (deps.Count > 0)
-            text.Append($"\n\nSMM also installs what {(rows.Count == 1 ? "it needs" : "they need")}, so it will replace {Product.Short}'s copies of {string.Join(", ", deps)} too. Hand those back as well to keep things tidy.");
-        if (!_dialogs.Confirm("Hand back to SMM", text.ToString())) return;
-
-        if (updates.Updates.Count > 0)
-        {
-            Status = "Updating from SMR before handing back…";
-            await InstallFromSmrCoreAsync(updates.Updates.Select(v => new Sdmm.Core.Smr.SmrRequest(v.ModReference, v.Version)).ToList(), item, askFirst: false);
-            Status = "Handing mods back to SMM…";
-        }
-
-        var edit = SmmProfileEditor.AddMods(_smm.Directory, entries);
-        if (edit.Profiles.Count > 0) Log($"Added {string.Join(", ", refs)} to SMM profiles {string.Join(", ", edit.Profiles)} (backup: {edit.BackupPath}).");
-        var failed = new List<string>();
-        await Task.Run(() =>
-        {
-            using var o = Open(item);
-            var installer = new Installer(Log);
-            foreach (var r in refs)
-            {
-                try
-                {
-                    installer.HandBack(o.Install, r);
-                    MarkChanged([r]);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException)
-                {
-                    failed.Add($"• {r}: {ex.Message}");
-                }
-            }
-        });
-        _smm = SmmState.Load(_config.SmmDirectory);
-        await RefreshAfterChangeAsync(item);
-        if (failed.Count > 0)
-            _dialogs.Error("Some mods weren't handed back",
-                string.Join("\n", failed) + "\n\nThey're still in your SMM profile, so SMM installs its own copy on its next apply.");
-        else
-            _dialogs.Info("Handed back to SMM", "Done. Open SMM; it takes over on its next apply of the profile (it may update some mods to the newest version the profile allows).");
-    }
-
-    /// <param name="Updates">SMR versions to install before handing back (only the mods being handed back).</param>
-    /// <param name="Notes">Why some weren't updated here (SMM still updates them on its next apply).</param>
-    private sealed record HandBackUpdates(IReadOnlyList<Sdmm.Core.Smr.SmrVersion> Updates, IReadOnlyList<string> Notes);
-
-    /// <summary>
-    /// The newest SMR release for each mod being handed back that its SMM profile entries allow and that fits this game.
-    /// A mod whose new version needs other mods installed or updated is left to SMM (it installs dependencies itself),
-    /// so handing back never takes over or installs anything else.
-    /// </summary>
-    private async Task<HandBackUpdates> PlanHandBackUpdatesAsync(IReadOnlyList<ModRow> rows,
-        IReadOnlyDictionary<string, IReadOnlyList<SmmProfileEntry>> entries, GameInfo info, IReadOnlyList<InstalledMod> installed)
-    {
-        var notes = new List<string>();
-        var updates = new List<Sdmm.Core.Smr.SmrVersion>();
-        try
-        {
-            using var smr = CreateSmr();
-            Status = "Checking SMR for the newest versions…";
-            foreach (var r in rows)
-            {
-                var requests = entries[r.ModReference]
-                    .Select(e => Sdmm.Core.Versioning.VersionRange.TryParse(e.Version, out var range, out _) ? range : null)
-                    .Where(range => range is not null)
-                    .Select(range => new Sdmm.Core.Smr.SmrRequest(r.ModReference, null, range, "your SMM profile")).ToList();
-                if (requests.Count == 0) requests.Add(new Sdmm.Core.Smr.SmrRequest(r.ModReference));
-                var plan = await Sdmm.Core.Smr.SmrResolver.ResolveAsync(requests, info.Target, info.Changelist, installed,
-                    async refs => await smr.GetVersionsAsync(refs));
-                var pick = plan.ToInstall.FirstOrDefault(v => v.ModReference.Equals(r.ModReference, StringComparison.OrdinalIgnoreCase));
-                if (plan.Problems.Count > 0 || pick is null)
-                {
-                    if (plan.Problems.Count > 0) notes.Add($"{r.ModReference} isn't updated first: {plan.Problems[0]}");
-                    continue;
-                }
-                var current = installed.FirstOrDefault(m => m.ModReference.Equals(r.ModReference, StringComparison.OrdinalIgnoreCase));
-                bool sameAsSmr = current?.Marker is { } m && m.SourceRepo?.StartsWith(SmrSourcePrefix, StringComparison.OrdinalIgnoreCase) == true &&
-                                 current.Descriptor?.EffectiveVersion == pick.Version;
-                if (sameAsSmr) continue; // already SMM's newest, installed from SMR
-                if (plan.ToInstall.Count > 1 || plan.TakeOver.Count > 0)
-                {
-                    notes.Add($"{r.ModReference} {pick.Version} also needs {string.Join(", ", plan.ToInstall.Where(v => v != pick).Select(v => $"{v.ModReference} {v.Version}"))}; SMM installs those and updates it on its next apply.");
-                    continue;
-                }
-                updates.Add(pick);
-            }
-        }
-        catch (Exception ex) when (ex is Sdmm.Core.Smr.SmrException or System.Net.Http.HttpRequestException or TaskCanceledException or IOException)
-        {
-            notes.Add($"SMR couldn't be checked for newer versions ({ex.Message}); SMM updates them on its next apply.");
-            updates.Clear();
-        }
-        return new HandBackUpdates(updates, notes);
-    }
-
-    /// <summary>A mod another mod in the profile depends on comes back with that mod; that can't be fixed here, so say so.</summary>
-    /// <summary>
-    /// Installing over mods SMM installed (<paramref name="owned"/>) or that its profiles for this game list: says what
-    /// is taken over, which profiles they'll be taken out of, and which mods SMM would still put back as another mod's
-    /// dependency; checks SMM is closed. Returns the profiles to edit after installing, or null if cancelled or SMM is
-    /// running.
-    /// </summary>
-    private async Task<IReadOnlyList<string>?> ConfirmTakeOverFromSmmAsync(InstallItem item, OpenedInstall opened, IReadOnlyList<string> mods,
-        IReadOnlyList<string> owned)
-    {
-        _smm = SmmState.Load(_config.SmmDirectory);
-        var smm = _smm;
-        var profiles = mods.SelectMany(r => SmmProfileEditor.ProfilesListing(smm, r)).Distinct().ToList();
-        if (profiles.Count > 0 && SmmProfileEditor.FindRunningSmm() is { Count: > 0 } running)
-        {
-            _dialogs.Error("Close SMM first",
-                $"{string.Join(", ", mods)} {(mods.Count == 1 ? "is" : "are")} in your SMM profiles ({string.Join(", ", profiles)}), and SMM is running ({string.Join(", ", running)}). " +
-                "SMM keeps its profiles in memory and would undo the change.\n\nClose SMM, then try again. Nothing was changed.");
-            return null;
-        }
-        var held = await Task.Run(() =>
-        {
-            var installed = ModScanner.Scan(opened.Install.FileSystem);
-            var attached = smm.FindInstallations(item.Config.Path).Select(i => i.Profile).Distinct().ToList();
-            return mods.Select(r => (Mod: r, NeededBy: SmmProfileEditor.RequiredBy(smm, attached, installed, r))).Where(h => h.NeededBy.Count > 0).ToList();
-        });
-        string it = mods.Count == 1 ? "it" : "them";
-        var text = new System.Text.StringBuilder();
-        if (owned.Count > 0)
-            text.Append($"{string.Join(", ", owned)} {(owned.Count == 1 ? "was" : "were")} installed by SMM{(item.IsServer ? ", the host" : "")} or by hand. {Product.Short} takes {(owned.Count == 1 ? "it" : "them")} over first, then installs.\n\n");
-        if (mods.Count > 0)
-            text.Append($"{string.Join(", ", mods)} {(mods.Count == 1 ? "is" : "are")} in SMM's hands for '{item.Name}'. ");
-        if (mods.Count > 0) text.Append(profiles.Count > 0
-            ? $"After installing, {Product.Short} manages {it} and takes {it} out of your SMM profiles ({string.Join(", ", profiles)}; profiles.json is backed up), so SMM doesn't put its own copy back."
-            : $"After installing, {Product.Short} manages {it} and clears {it} from SMM's lockfile here.");
-        if (held.Count > 0)
-            text.Append("\n\n" + string.Join("\n", held.Select(h => $"• {h.Mod} is also required by {string.Join(", ", h.NeededBy)} in your SMM profile, so SMM will put its copy back on its next apply unless you remove that too.")));
-        text.Append("\n\nContinue?");
-        return _dialogs.Confirm("Take over from SMM", text.ToString()) ? profiles : null;
-    }
-
-    private void ReportStillHeldBySmm(IReadOnlyList<(string Mod, IReadOnlyList<string> NeededBy)> held)
-    {
-        if (held.Count == 0) return;
-        _dialogs.Info("SMM still needs some of these",
-            string.Join("\n", held.Select(h => $"• {h.Mod} is required by {string.Join(", ", h.NeededBy)}, which your SMM profile still has.")) +
-            "\n\nSMM installs a mod's dependencies with it, so it will put these back on its next apply. Remove the mods that need them from the profile in SMM, or keep both.");
-    }
-
-    /// <summary>Returns the mods that were taken over.</summary>
-    private async Task<IReadOnlyList<string>> AdoptAsync(InstallItem item, IReadOnlyList<string> modRefs)
-    {
-        var failed = new List<string>();
-        var done = new List<string>();
-        await Task.Run(() =>
-        {
-            using var opened = Open(item);
-            if (!EnsureServerWritable(item, opened.Install)) return;
-            var installer = new Installer(Log);
-            foreach (var r in modRefs)
-            {
-                try
-                {
-                    installer.Adopt(opened.Install, r);
-                    done.Add(r);
-                    MarkChanged([r]);
-                }
-                catch (Exception ex) when (ex is InvalidOperationException or IOException or UnauthorizedAccessException or NotSupportedException)
-                {
-                    failed.Add($"• {r}: {ex.Message}");
-                }
-            }
-        });
-        Log($"Takeover on {item.Name}: {done.Count} taken over, {failed.Count} failed.");
-        if (failed.Count > 0) _dialogs.Error("Some mods weren't taken over", string.Join("\n", failed));
-        return done;
-    }
-
-    /// <summary>
-    /// Before a takeover: which of the mods another mod in this install's SMM profiles requires, so SMM would bring
-    /// them back. Mods taken over together don't count, since they leave the profiles too. Local installs only.
-    /// </summary>
-    private IReadOnlyList<(string Mod, IReadOnlyList<string> NeededBy)> PredictHeldBySmm(InstallItem item, IReadOnlyList<string> refs)
-    {
-        if (item.IsRemote) return [];
-        var installed = Mods.Select(r => r.Installed).OfType<InstalledMod>().ToList();
-        var attached = _smm.FindInstallations(item.Config.Path).Select(i => i.Profile).Distinct().ToList();
-        return refs.Select(r => (r, (IReadOnlyList<string>)SmmProfileEditor.RequiredBy(_smm, attached, installed, r)
-                .Where(n => !refs.Contains(n, StringComparer.OrdinalIgnoreCase)).ToList()))
-            .Where(x => x.Item2.Count > 0).ToList();
-    }
-
-    private static string TakeOverWarning(InstallItem item, IReadOnlyList<ModRow> rows, IReadOnlyList<string> smmProfiles,
-        IReadOnlyList<(string Mod, IReadOnlyList<string> NeededBy)> held)
-    {
-        bool anySmm = rows.Any(r => r.Installed?.Owner == ModOwner.Smm);
-        bool anyOther = rows.Any(r => r.Installed?.Owner == ModOwner.Unmanaged);
-        var list = string.Join(", ", rows.Take(12).Select(r => r.ModReference)) + (rows.Count > 12 ? $" and {rows.Count - 12} more" : "");
-        var text = new System.Text.StringBuilder();
-        text.Append($"Take over {list} on '{item.Name}'?\n\n");
-        bool one = rows.Count == 1;
-        text.Append($"{Product.Short} will manage {(one ? "it" : "them")} from now on: it can update {(one ? "it to a dev build" : "them to dev builds")} or remove {(one ? "it" : "them")}. " +
-                    $"The mod files aren't changed; {Product.Short} adds its own marker" + (anySmm ? $" and removes SMM's ({Product.Short} keeps a copy of it)." : ".") + "\n\n");
-        text.Append($"This skips the protection {Product.Short} normally keeps around other tools' mods:\n");
-        if (smmProfiles.Count > 0)
-            text.Append($"\n• {(one ? "It" : "They")} will also be removed from these SMM profiles, so SMM stops putting its version back: {string.Join(", ", smmProfiles)}. " +
-                        "That affects every install using those profiles. profiles.json is backed up first.");
-        else if (anySmm && held.Count == 0)
-            text.Append($"\n• SMM stops treating {(one ? "it" : "them")} as its own. No SMM profile lists {(one ? "it" : "them")}, so SMM won't put {(one ? "it" : "them")} back.");
-        foreach (var (mod, neededBy) in held)
-            text.Append($"\n• SMM will still put {mod} back: {string.Join(", ", neededBy)} in your SMM profile requires it. Take over {(neededBy.Count == 1 ? "that mod" : "those mods")} too, or remove {(neededBy.Count == 1 ? "it" : "them")} from the profile in SMM.");
-        if (anyOther)
-            text.Append(item.IsServer
-                ? $"\n• If your host's mod tool still lists {(one ? "it" : "one")}, the host may replace or remove it again (for example when the server restarts). Remove it from the host's mod list first."
-                : $"\n• Whatever copied {(one ? "it" : "them")} in may do so again; {Product.Short} can't tell.");
-        text.Append("\n\nContinue?");
-        return text.ToString();
-    }
 
     [RelayCommand]
     private void ClearCache()
@@ -3678,7 +2804,6 @@ public sealed partial class MainViewModel : ObservableObject
         {
             CreateCache().Clear();
             Log("Download cache cleared.");
-            CacheCleared?.Invoke();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

@@ -21,8 +21,6 @@
     <!-- Window title-bar and taskbar icon at runtime. -->
     <Resource Include="Assets\sdmm.ico" />
     <Resource Include="Assets\sdmm-256.png" />
-    <Resource Include="Assets\variant.ico" />
-    <Resource Include="Assets\variant-256.png" />
   </ItemGroup>
 
   <ItemGroup>

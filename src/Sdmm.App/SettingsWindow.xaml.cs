@@ -17,7 +17,6 @@ public enum SettingsPage { Games, Sources, Token, Smr, Security, Storage, Update
 public partial class SettingsWindow : Window
 {
     private readonly MainViewModel _vm;
-    private readonly SettingsSequence _sequence = new();
     private readonly Dictionary<RadioButton, (SettingsPage Page, FrameworkElement Content)> _tabs;
     private bool _saved;
 
@@ -57,9 +56,6 @@ public partial class SettingsWindow : Window
             };
         }
 
-        // Hooked after the optional pre-expansion above, so opening from the welcome doesn't count as a step.
-        TokenHelp.Expanded += (_, _) => _sequence.TokenHelpExpanded();
-        _vm.CacheCleared += _sequence.CacheCleared;
         // Launch options save when their box loses focus, which Enter (Save), Esc (Cancel) and the X skip; commit it here.
         // They apply right away like the rest of Games & servers, so this happens whether or not Save was clicked.
         Closing += (_, _) =>
@@ -68,11 +64,9 @@ public partial class SettingsWindow : Window
         };
         Closed += (_, _) =>
         {
-            _vm.CacheCleared -= _sequence.CacheCleared;
             // Cancel, Esc or the X: throw away unsaved edits (the fields are bound straight to the view model).
             if (!_saved) _vm.LoadSourcesIntoForm();
         };
-        _sequence.Completed += OnSequenceCompleted;
         // Fields show the saved settings, not edits left over from a window that was cancelled some other way.
         _vm.LoadSourcesIntoForm();
     }
@@ -105,62 +99,6 @@ public partial class SettingsWindow : Window
         VtKeyBox.Clear();
         _saved = true;
         Close();
-    }
-
-    // Checked/Unchecked rather than Click: they fire for mouse, keyboard and accessibility tools alike.
-    // They don't fire during InitializeComponent's first binding here because the handler checks IsLoaded.
-    private void OnForksToggled(object sender, RoutedEventArgs e)
-    {
-        if (IsLoaded) _sequence.ForksToggled();
-    }
-
-    /// <summary>
-    /// Switching on says plainly what changes and only goes ahead when confirmed. Switching off first points out mods
-    /// that only the variant can update or hand back, and offers to hand them back.
-    /// </summary>
-    private async void OnSequenceCompleted()
-    {
-        const string on = "Satisfactory Black Market", off = "Satisfactory Dev Mod Manager";
-        if (!Brand.Current.IsVariant)
-        {
-            if (MessageBox.Show(this,
-                    "Psst… you found the Satisfactory Black Market. Before you go in, here's what's different. " +
-                    "None of it is documented or supported, so only switch it on if you understand it:\n\n" +
-                    $"• Take over: {Product.Short} can take over mods that SMM, your host or a hand copy installed, and manage them itself. " +
-                    $"That deliberately sets aside {Product.Short}'s usual rule of never touching other tools' mods.\n\n" +
-                    "• SMM's settings get edited: taking a mod over removes it from your SMM profiles, and handing it back " +
-                    "adds it again (profiles.json is backed up first, and SMM must be closed).\n\n" +
-                    "• Installs from SMR (ficsit.app): search, install and update published mods with their dependencies, as SMM " +
-                    $"does, including in modpacks, server sync and missing dependencies. {Product.Short}'s dependency resolver is simpler than " +
-                    "SMM's and can refuse where SMM would find a way.\n\n" +
-                    "• Every mod installed in a game or server is listed, not only the ones from your sources.\n\n" +
-                    "Each of these still asks before it changes anything. To leave, do the same thing again.\n\nGo in?",
-                    on, MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
-                return;
-            _vm.ToggleVariant();
-            return;
-        }
-        var managed = _vm.VariantManagedMods;
-        if (managed.Count > 0)
-        {
-            var back = _vm.HandBackCandidates.Where(r => managed.Contains(r)).ToList();
-            string Names(IEnumerable<ViewModels.ModRow> rows) => string.Join(", ", rows.Select(r => r.ModReference));
-            var options = new List<(string Title, string Detail)>();
-            if (back.Count > 0)
-                options.Add(("Hand them back first", $"Gives {Names(back)} back to SMM or the host, then switches. Each hand-back still asks first."));
-            options.Add(("Switch anyway", "They stay as they are. Come back here whenever you need to update or hand them back."));
-            var choice = new ChoiceWindow("Leaving the Black Market",
-                $"In '{_vm.ListedInstallName}', {managed.Count} mod{(managed.Count == 1 ? " is" : "s are")} managed by {Product.Short} because of the Black Market: {Names(managed)}.\n\n" +
-                "Back in the Dev Mod Manager they keep working and can be removed, but only the Black Market can update them from SMR " +
-                "or hand them back to SMM or the host. SMM leaves them alone until they're handed back." +
-                (_vm.Installs.Count > 1 ? "\n\nOnly the game or server shown in the list was checked." : ""),
-                options) { Owner = this };
-            if (choice.ShowDialog() != true || choice.Choice is not { } picked) return; // Cancel: stay
-            if (back.Count > 0 && picked == 0 && _vm.HandBackAllCommand.CanExecute(null))
-                await _vm.HandBackAllCommand.ExecuteAsync(null);
-        }
-        _vm.ToggleVariant();
-        MessageBox.Show(this, "Back to the Satisfactory Dev Mod Manager. Act natural.", off, MessageBoxButton.OK, MessageBoxImage.None);
     }
 
     /// <summary>Hides the placeholder once something is typed, and points at Save (the token has no button of its own).</summary>

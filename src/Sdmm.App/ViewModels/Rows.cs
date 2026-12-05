@@ -107,16 +107,6 @@ public sealed class BuildOption(ModBuild build)
     public override string ToString() => Display;
 }
 
-/// <summary>Who a hand-back returns a mod to.</summary>
-public enum HandBackKind
-{
-    None,
-    /// <summary>To SMM: its profile entry and .smm marker come back.</summary>
-    Smm,
-    /// <summary>To the host's tool or a hand copy it was taken over from: SDMM's marker is removed.</summary>
-    Release,
-}
-
 public enum ModState { NotInstalled, Installed, UpdateAvailable, OtherVersion, ManagedBySmm, Manual, NoBuilds }
 
 /// <summary>One mod in the mod list, for the selected install.</summary>
@@ -136,34 +126,11 @@ public sealed partial class ModRow : ObservableObject
     [NotifyPropertyChangedFor(nameof(InstallSourceText))]
     private BuildOption? _selectedBuild;
 
-    /// <summary>Install from SMR (true) or from the dev builds in your sources (false).</summary>
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(IsGitHubSource), nameof(CanInstall), nameof(ActionText), nameof(InstallTip), nameof(InstallSourceText), nameof(ReleaseNotes))]
-    private bool _useSmrSource;
-
-    public bool IsGitHubSource
-    {
-        get => !UseSmrSource;
-        set => UseSmrSource = !value;
-    }
-
     /// <summary>Dev builds from your sources (GitHub releases or imported zips) exist for this platform.</summary>
     public bool HasDevBuilds => Builds.Count > 0;
 
-    /// <summary>Both sources are available, so the details panel offers the choice.</summary>
-    public bool CanChooseSource => HasDevBuilds && HasSmr;
-
-    /// <summary>SMR versions for the picker (filled when the mod is selected).</summary>
-    public System.Collections.ObjectModel.ObservableCollection<SmrVersionOption> SmrVersions { get; } = [];
-
-    [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(CanInstall), nameof(ActionText), nameof(ReleaseNotes))]
-    private SmrVersionOption? _selectedSmrVersion;
-
     /// <summary>Says plainly where Install takes the mod from.</summary>
-    public string InstallSourceText => UseSmrSource
-        ? (HasSmr ? $"Installs from SMR (ficsit.app){(HasDevBuilds ? ", not from your GitHub sources" : "")}." : "Not on SMR.")
-        : HasDevBuilds ? $"Installs from {(SelectedBuild?.Build.IsImported == true ? "an imported zip" : SelectedBuild?.Build.RepoFullName ?? "your GitHub sources")}." : "";
+    public string InstallSourceText => HasDevBuilds ? $"Installs from {(SelectedBuild?.Build.IsImported == true ? "an imported zip" : SelectedBuild?.Build.RepoFullName ?? "your GitHub sources")}." : "";
 
     /// <summary>True when the list is for a server; changes how mods installed outside SDMM are described.</summary>
     public bool OnServer { get; }
@@ -172,18 +139,14 @@ public sealed partial class ModRow : ObservableObject
     public IReadOnlyList<ModProblem> Problems { get; }
 
     public ModRow(string modReference, DiscoveredMod? discovered, InstalledMod? installed, IReadOnlyList<BuildOption> builds,
-        bool onServer = false, IReadOnlyList<ModProblem>? problems = null, bool hosted = false)
+        bool onServer = false, IReadOnlyList<ModProblem>? problems = null)
     {
         ModReference = modReference;
-        Hosted = hosted;
         Discovered = discovered;
         Installed = installed;
         Builds = builds;
         OnServer = onServer;
         Problems = problems ?? [];
-        // Default source: GitHub for mods in your GitHub sources (dev builds), SMR for everything else, and SMR for a
-        // mod that was installed from SMR, when SMR installs are available.
-        _useSmrSource = Brand.Current.IsVariant && (IsFromSmr || builds.Count == 0);
         // Default selection: the newest build when it's newer than what's installed, so updating is one click; otherwise
         // the installed build if it's listed (a marker without a repo means an imported zip), else the newest.
         var newest = builds.FirstOrDefault(b => b.Build.Version is not null);
@@ -209,7 +172,7 @@ public sealed partial class ModRow : ObservableObject
     public DateTimeOffset? NewestReleaseDate =>
         new[] { Latest?.Build.PublishedAt, Smr?.LatestReleaseDate }.Where(d => d is not null).Max();
 
-    /// <summary>Where it can be installed from, for the list row ("GitHub · SMR"); SMR only where SMR installs are possible.</summary>
+    /// <summary>Where it can be installed from, for the list row ("GitHub · imported zip").</summary>
     public string AvailableText
     {
         get
@@ -217,7 +180,6 @@ public sealed partial class ModRow : ObservableObject
             var from = new List<string>();
             if (Discovered?.Builds.Any(b => !b.IsImported) == true) from.Add("GitHub");
             if (Discovered?.Builds.Any(b => b.IsImported) == true) from.Add("imported zip");
-            if (Variant && HasSmr) from.Add("SMR");
             return from.Count == 0 ? "" : "Available: " + string.Join(" · ", from);
         }
     }
@@ -231,27 +193,22 @@ public sealed partial class ModRow : ObservableObject
         null => "",
         { Owner: ModOwner.Smm } => "Installed by SMM",
         { Owner: ModOwner.Unmanaged } => OnServer ? "Installed by the host or by hand" : "Installed by hand",
-        { Marker: { IsAdoptedCopy: true } } => Variant ? $"Managed by {Product.Short} (taken over)" : $"Managed by {Product.Short}",
-        _ when IsFromSmr => Variant ? $"Installed by {Product.Short} from SMR" : $"Managed by {Product.Short}",
+        { Marker: { IsAdoptedCopy: true } } => $"Managed by {Product.Short}",
+        _ when IsFromSmr => $"Managed by {Product.Short}",
         { Marker.SourceRepo: null } => $"Installed by {Product.Short} from a zip",
         _ => $"Installed by {Product.Short} from GitHub",
     };
 
     /// <summary>
-    /// SDMM manages it because it was taken over or installed from SMR (not a dev build). Outside the branding variant such
-    /// mods are labelled plainly as SDMM's, without where they came from.
+    /// Marked as managed here (.sdmm.json) but not a dev build: another tool that shares the marker took it over or
+    /// installed it from SMR. Labelled plainly as managed, without where it came from; it can be removed, not updated.
     /// </summary>
-    public bool HasVariantOrigin => Installed is { Owner: ModOwner.Sdmm, Marker: { } m } && (m.IsAdoptedCopy || IsFromSmr);
-
-    private static bool Variant => Brand.Current.IsVariant;
+    public bool IsTakenOverOrFromSmr => Installed is { Owner: ModOwner.Sdmm, Marker: { } m } && (m.IsAdoptedCopy || IsFromSmr);
 
     public string InstalledText => Installed switch
     {
         null => "—",
-        { Owner: ModOwner.Sdmm, Marker: { IsAdoptedCopy: true, AdoptedFrom: { } from } } m when Variant =>
-            $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (taken over from {(from == SdmmMarker.AdoptedFromSmm ? "SMM" : OnServer ? "the host or a hand copy" : "a hand copy")})",
-        { Owner: ModOwner.Sdmm } m when Variant && IsFromSmr => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (SMR)",
-        { Owner: ModOwner.Sdmm } m when HasVariantOrigin => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  ({Product.Short})",
+        { Owner: ModOwner.Sdmm } m when IsTakenOverOrFromSmr => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  ({Product.Short})",
         { Owner: ModOwner.Sdmm } m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (dev{(m.Marker?.SourceTag is { } t ? ", " + t : "")})",
         { Owner: ModOwner.Smm } m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (SMM)",
         var m => $"{m.Descriptor?.EffectiveVersion.ToString() ?? "?"}  (manual)",
@@ -270,8 +227,8 @@ public sealed partial class ModRow : ObservableObject
             if (Installed is { Owner: ModOwner.Smm }) return ModState.ManagedBySmm;
             if (Installed is { Owner: ModOwner.Unmanaged }) return ModState.Manual;
             if (Installed is null) return Latest is null ? ModState.NoBuilds : ModState.NotInstalled;
-            // SMR updates are only offered (and only possible) in the variant.
-            if (IsFromSmr) return Variant && SmrUpdateVersion is not null ? ModState.UpdateAvailable : ModState.Installed;
+            // Installed from SMR: updated with the tool that installed it.
+            if (IsFromSmr) return ModState.Installed;
             var latest = Latest?.Build.Version;
             var iv = InstalledSemVer;
             if (latest is null || iv is null) return ModState.Installed;
@@ -286,7 +243,7 @@ public sealed partial class ModRow : ObservableObject
         ModState.Manual => OnServer ? "Installed by the host or by hand" : $"Installed outside {Product.Short}",
         ModState.NotInstalled => "Not installed",
         ModState.NoBuilds => "No builds for this platform",
-        ModState.UpdateAvailable => IsFromSmr ? $"Update available on SMR: {SmrUpdateVersion}" : $"Update available: {Latest?.Build.Tag}",
+        ModState.UpdateAvailable => $"Update available: {Latest?.Build.Tag}",
         ModState.OtherVersion => "Newer than the latest listed build",
         _ => "Installed",
     };
@@ -294,9 +251,6 @@ public sealed partial class ModRow : ObservableObject
     /// <summary>Longer explanation shown in the details panel.</summary>
     public string StateDetail => State switch
     {
-        // Where takeovers are available, installing over another tool's copy is offered (and asked about) instead.
-        ModState.ManagedBySmm or ModState.Manual when Variant =>
-            $"{(State == ModState.ManagedBySmm ? "SMM" : OnServer ? "The host or a hand copy" : "A hand copy")} installed this mod. Installing a dev build or an SMR release here takes it over first; {Product.Short} asks before changing anything.",
         ModState.ManagedBySmm => OnServer
             ? $"SMM installed this mod on the server, so {Product.Short} won't change it. Update or remove it in SMM; to test a dev build here, remove it from the server's SMM profile first."
             : $"SMM installed this mod, so {Product.Short} won't change it. To test a dev build, remove it from your SMM profile and apply in SMM, then install it here.",
@@ -313,7 +267,7 @@ public sealed partial class ModRow : ObservableObject
     public string OwnerBadge => Installed?.Owner switch
     {
         null => "",
-        ModOwner.Sdmm => !HasVariantOrigin ? $"{Product.Short} dev" : !Variant ? $"{Product.Short}" : IsFromSmr ? "SMR" : "Taken over",
+        ModOwner.Sdmm => IsTakenOverOrFromSmr ? Product.Short : $"{Product.Short} dev",
         ModOwner.Smm => "SMM",
         _ => OnServer ? "Host / manual" : "Manual",
     };
@@ -328,27 +282,11 @@ public sealed partial class ModRow : ObservableObject
 
     public string OwnerBadgeTip => Installed?.Owner switch
     {
-        ModOwner.Sdmm => $"Managed by {Product.Short} (marked with .sdmm.json); {Product.Short} can update or remove it." + OriginNote,
+        ModOwner.Sdmm => $"Managed by {Product.Short} (marked with .sdmm.json); {Product.Short} can update or remove it.",
         ModOwner.Smm => "Installed by SMM (marked with .smm); manage it in SMM.",
         null => "",
         _ => OnServer ? $"Installed by your host's mod tool or by hand; {Product.Short} leaves it alone." : $"Installed by hand or by another tool; {Product.Short} leaves it alone.",
     };
-
-    /// <summary>
-    /// The badge shows where the files came from; a takeover that was later updated from SMR keeps its history here.
-    /// </summary>
-    private string OriginNote => Variant && Installed?.Marker is { AdoptedFrom: { } from, IsAdoptedCopy: false }
-        ? $" Originally taken over from {(from == SdmmMarker.AdoptedFromSmm ? "SMM" : OnServer ? "the host or a hand copy" : "a hand copy")}."
-        : "";
-
-    /// <summary>Installed by SMM, the host or by hand: SDMM won't install over it or remove it.</summary>
-    public bool IsManagedElsewhere => Installed is { Owner: not ModOwner.Sdmm };
-
-    /// <summary>
-    /// Can be taken over by SDMM: installed by another tool or by hand, readable, and not
-    /// installed twice. The installer re-checks all of this.
-    /// </summary>
-    public bool CanTakeOver => IsManagedElsewhere && Installed?.Descriptor is not null && Problems.All(p => p.Code != "DUPLICATE");
 
     public bool HasProblems => Problems.Count > 0 || SmrProblem is not null;
 
@@ -379,9 +317,6 @@ public sealed partial class ModRow : ObservableObject
     /// <summary>A required dependency is missing or the wrong version (offers "Install missing dependencies").</summary>
     public bool HasUnmetDependencies => Problems.Any(p => p.Code is "DEPENDENCY_MISSING" or "DEPENDENCY_VERSION");
 
-    /// <summary>An SMM profile still lists this mod, so SMM would put its own version back.</summary>
-    public bool SmmWillReplace => Problems.Any(p => p.Code == "SMM_WILL_REPLACE");
-
     /// <summary>The first problem in a few words, for the list ("Needs SML ^3.12.0 (+1 more)").</summary>
     public string ProblemShort => AllProblems.ToList() is { Count: > 0 } all ? all[0].Short + (all.Count > 1 ? $" (+{all.Count - 1} more)" : "") : "";
 
@@ -389,12 +324,8 @@ public sealed partial class ModRow : ObservableObject
     public string ProblemsText => string.Join("\n\n", AllProblems.Select(p => "• " + p.Message));
 
     /// <summary>Tooltip on the Install buttons: why it's disabled, when it is.</summary>
-    public string InstallTip => UseSmrSource
-        ? (Smr is null ? "Not on SMR." : $"{ActionText} (the published release, with what it needs). Shows what will change first.")
-        : Installed?.Owner switch
+    public string InstallTip => Installed?.Owner switch
     {
-        ModOwner.Smm or ModOwner.Unmanaged when Variant && SelectedBuild?.Build.Version is not null =>
-            $"{ActionText}: takes it over from {(Installed.Owner == ModOwner.Smm ? "SMM" : OnServer ? "the host or a hand copy" : "a hand copy")} first (asks before changing anything).",
         ModOwner.Smm => $"Managed by SMM: {Product.Short} won't install over it. Change it in SMM.",
         ModOwner.Unmanaged => OnServer ? $"Installed by the host or by hand: {Product.Short} won't install over it." : $"Installed outside {Product.Short}: {Product.Short} won't install over it.",
         _ when SelectedBuild?.Build.Version is null => "No build for this platform to install.",
@@ -435,7 +366,7 @@ public sealed partial class ModRow : ObservableObject
     public string LatestText => Latest is { } l ? l.Build.Tag + (l.Build.Prerelease ? " (prerelease)" : "") : "None";
 
     public string Owner => (IsFromSmr || Source.Length == 0) && Smr?.Authors.FirstOrDefault() is { } author ? author.Username
-        : IsFromSmr ? (Variant ? "SMR" : "")
+        : IsFromSmr ? ""
         : Source.Contains('/') ? Source[..Source.IndexOf('/')]
         : Source.Length > 0 ? Source
         // No GitHub source: an imported zip (an SDMM marker without a repo, or only imported builds), else unknown.
@@ -449,8 +380,8 @@ public sealed partial class ModRow : ObservableObject
         Latest?.Build.RepoDescription ?? Discovered?.Builds.FirstOrDefault(b => b.RepoDescription is not null)?.RepoDescription
         ?? (Discovered is null
                 ? Installed?.Owner == ModOwner.Sdmm
-                    ? HasVariantOrigin
-                        ? Variant && Installed.Marker?.IsAdoptedCopy == true ? $"Taken over by {Product.Short}; not in your GitHub sources." : $"Managed by {Product.Short}; not in your GitHub sources."
+                    ? IsTakenOverOrFromSmr
+                        ? $"Managed by {Product.Short}; not in your GitHub sources."
                         : $"Installed by {Product.Short}; no longer in your GitHub sources."
                     : "Not in your GitHub sources."
             : Discovered.Builds.All(b => b.IsImported) ? "Added from a zip with Install from zip; not in your GitHub sources."
@@ -459,10 +390,7 @@ public sealed partial class ModRow : ObservableObject
     /// <summary>For the list row: SMR's short description when the mod is published there, otherwise GitHub's.</summary>
     public string Description => Smr?.ShortDescription is { Length: > 0 } s ? s : GitHubDescription;
 
-    public string ReleaseNotes => UseSmrSource
-        ? Smr is null ? "Not on SMR, so there are no release notes."
-        : (SelectedSmrVersion?.Version ?? SmrVersions.Skip(1).FirstOrDefault(o => o.Fits)?.Version)?.Changelog is { Length: > 0 } cl ? TextFormat.MarkdownToPlain(cl) : "No changelog for this SMR version."
-        : SelectedBuild?.Build.ReleaseNotes is { } md ? TextFormat.MarkdownToPlain(md)
+    public string ReleaseNotes => SelectedBuild?.Build.ReleaseNotes is { } md ? TextFormat.MarkdownToPlain(md)
         : SelectedBuild?.Build.IsImported == true ? "Added from a zip with Install from zip, so there are no release notes."
         : "This release has no notes.";
 
@@ -471,60 +399,14 @@ public sealed partial class ModRow : ObservableObject
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasSmr), nameof(Description), nameof(DisplayName), nameof(SmrAuthorsText), nameof(SmrStatsText),
         nameof(SmrReleaseText), nameof(SmrCompatText), nameof(SmrTagsText), nameof(SmrFullDescription), nameof(SmrPageUrl), nameof(SmrComparisonText),
-        nameof(SmrUpdateVersion), nameof(State), nameof(StateText), nameof(StateBrush), nameof(Owner), nameof(ByText), nameof(CanHandBack), nameof(HandBackTo), nameof(HandBackText), nameof(HandBackTip),
-        nameof(CanChooseSource), nameof(CanInstall), nameof(ActionText), nameof(InstallSourceText), nameof(InstallTip), nameof(ReleaseNotes),
+        nameof(State), nameof(StateText), nameof(StateBrush), nameof(Owner), nameof(ByText),
+        nameof(CanInstall), nameof(ActionText), nameof(InstallSourceText), nameof(InstallTip), nameof(ReleaseNotes),
         nameof(AvailableText), nameof(NewestReleaseDate), nameof(SourceLine),
         nameof(SmrProblem), nameof(HasProblems), nameof(ProblemShort), nameof(ProblemsText), nameof(ProblemBrush))]
     private Sdmm.Core.Smr.SmrMod? _smr;
 
-    /// <summary>Installed from SMR by SDMM (the marker's source is "ficsit.app/&lt;ModRef&gt;").</summary>
+    /// <summary>Installed from SMR by a tool that shares the .sdmm.json marker (its source is "ficsit.app/&lt;ModRef&gt;").</summary>
     public bool IsFromSmr => Installed?.Marker?.SourceRepo?.StartsWith(MainViewModel.SmrSourcePrefix, StringComparison.OrdinalIgnoreCase) == true;
-
-    /// <summary>
-    /// SMR's newest release when it's newer than what's installed, for mods "Update from SMR" may update: ones installed
-    /// from SMR, and ones SMM, a host or a hand copy installed (taken over first). GitHub dev builds aren't, since an
-    /// SMR release would replace the dev build being tested. Whether that release fits this install is checked on update.
-    /// </summary>
-    public string? SmrUpdateVersion =>
-        Installed?.Descriptor is { } d && (IsFromSmr || Installed.Owner != ModOwner.Sdmm) &&
-        Smr?.LatestRelease is { } latest && Sdmm.Core.Versioning.SemVersion.TryParse(latest, out var lv) && lv! > d.EffectiveVersion
-            ? latest : null;
-
-    /// <summary>
-    /// Who this mod can be handed back to:
-    /// <list type="bullet">
-    /// <item>Taken over from a host's tool or a hand copy: back to that (SDMM's marker is removed).</item>
-    /// <item>Otherwise SMM, when it's on SMR (SMM can only manage SMR mods) and SDMM knows what to write into SMM's
-    /// marker (the one a takeover saved, or the hash of the zip it installed).</item>
-    /// </list>
-    /// </summary>
-    public HandBackKind HandBackTo => Installed is not { Owner: ModOwner.Sdmm, Marker: { } m } ? HandBackKind.None
-        : m.AdoptedFrom == SdmmMarker.AdoptedFromOther ? HandBackKind.Release
-        : !Hosted && Smr is not null && (m.PreviousSmmMarker is { Length: > 0 } || m.Sha256 is { Length: 64 }) ? HandBackKind.Smm
-        : HandBackKind.None;
-
-    public bool CanHandBack => HandBackTo != HandBackKind.None;
-
-    /// <summary>On a hosted (SFTP/FTP) server, where SMM's own settings aren't read, so a hand-back to SMM isn't offered.</summary>
-    public bool Hosted { get; }
-
-    public string HandBackText => HandBackTo switch
-    {
-        HandBackKind.Smm => "Hand back to SMM",
-        HandBackKind.Release => OnServer ? "Hand back to the host" : "Stop managing (back to a hand copy)",
-        _ => "",
-    };
-
-    public string HandBackTip => HandBackTo switch
-    {
-        HandBackKind.Smm => "Give this mod back to SMM: it's added to your SMM profile and gets SMM's marker again. Asks first.",
-        HandBackKind.Release => $"{Product.Short} took this mod over from " + (OnServer ? "the host (or a hand copy)" : "a hand copy") +
-                                $". This removes {Product.Short}'s marker, so it's left exactly as unmanaged as before. The files aren't changed. Asks first.",
-        _ => "",
-    };
-
-    /// <summary>In your GitHub sources or imported zips (as opposed to only installed here by another tool).</summary>
-    public bool IsInYourSources => Discovered is not null;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasLogo))]
@@ -603,23 +485,14 @@ public sealed partial class ModRow : ObservableObject
     {
         get
         {
-            if (UseSmrSource)
-            {
-                var pinned = SelectedSmrVersion?.Version?.Version;
-                if (Installed is null) return pinned is null ? "Install from SMR" : $"Install {pinned} from SMR";
-                if (pinned is null) return SmrUpdateVersion is { } u ? $"Update to {u} from SMR" : "Install the newest from SMR";
-                return pinned == InstalledSemVer ? $"Reinstall {pinned} from SMR" : $"Switch to {pinned} from SMR";
-            }
-            if (!Variant && Installed is { Owner: ModOwner.Smm }) return "Managed by SMM";
-            if (!Variant && Installed is { Owner: ModOwner.Unmanaged }) return OnServer ? "Installed by the host or by hand" : $"Installed outside {Product.Short}";
+            if (Installed is { Owner: ModOwner.Smm }) return "Managed by SMM";
+            if (Installed is { Owner: ModOwner.Unmanaged }) return OnServer ? "Installed by the host or by hand" : $"Installed outside {Product.Short}";
             var v = SelectedBuild?.Build.Version;
             var iv = InstalledSemVer;
-            // Where SMR is the other choice, say which source this is.
-            var from = Variant && HasSmr ? (SelectedBuild?.Build.IsImported == true ? " from the zip" : " from GitHub") : "";
-            if (Installed is null || iv is null || v is null) return "Install" + (v is null ? "" : $" {SelectedBuild!.Build.Tag}") + from;
-            if (v > iv) return $"Update to {SelectedBuild!.Build.Tag}{from}";
-            if (v < iv) return $"Switch to {SelectedBuild!.Build.Tag}{from}";
-            return "Reinstall" + from;
+            if (Installed is null || iv is null || v is null) return "Install" + (v is null ? "" : $" {SelectedBuild!.Build.Tag}");
+            if (v > iv) return $"Update to {SelectedBuild!.Build.Tag}";
+            if (v < iv) return $"Switch to {SelectedBuild!.Build.Tag}";
+            return "Reinstall";
         }
     }
 
@@ -656,35 +529,31 @@ public sealed partial class ModRow : ObservableObject
     /// False for SMM-managed or hand-installed copies: the planner would refuse them anyway, and this avoids a
     /// pointless download. The status text says why.
     /// </summary>
-    public bool CanInstall => UseSmrSource
-        // SMR installs take over other tools' copies themselves (after asking), so any owner is fine.
-        ? Smr is not null && (SelectedSmrVersion is null || SelectedSmrVersion.Version is null || SelectedSmrVersion.Fits)
-        // Dev builds go over other tools' copies only where takeovers are available (the install asks first).
-        : SelectedBuild?.Build.Version is not null && (Variant || Installed?.Owner is null or ModOwner.Sdmm);
+    public bool CanInstall => SelectedBuild?.Build.Version is not null && Installed?.Owner is null or ModOwner.Sdmm;
     public bool CanRemove => Installed?.Owner == ModOwner.Sdmm;
 }
 
-/// <summary>One line in the server sync review. Actionable lines (install or remove) have a checkbox.</summary>
-/// <param name="canInstallFromSmr">"From SMR" lines can be installed, not just reported.</param>
-public sealed partial class SyncLine(Sdmm.Core.Installing.SyncItem item, bool canInstallFromSmr = false) : ObservableObject
+/// <summary>
+/// One line in the server sync review. Actionable lines (install or remove) have a checkbox; "From SMR" lines are only
+/// reported (install those with SMM).
+/// </summary>
+public sealed partial class SyncLine(Sdmm.Core.Installing.SyncItem item) : ObservableObject
 {
     public Sdmm.Core.Installing.SyncItem Item { get; } = item;
     public string Mod => Item.ModReference;
     public string Server => Item.ServerVersion ?? "—";
     public string Local => Item.LocalVersion ?? "—";
-    public string Message => canInstallFromSmr && Item.Status == Sdmm.Core.Installing.SyncStatus.FromSmr
-        ? Item.Message.Replace("so install that version from SMR (for example with SMM).", "so that version is installed from SMR.")
-        : Item.Message;
-    public bool IsActionable => Item.IsActionable && (Item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr || canInstallFromSmr);
+    public string Message => Item.Message;
+    public bool IsActionable => Item.IsActionable && Item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr;
 
     /// <summary>Whether "Match" applies this line. Every actionable line starts selected.</summary>
-    [ObservableProperty] private bool _isSelected = item.IsActionable && (item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr || canInstallFromSmr);
+    [ObservableProperty] private bool _isSelected = item.IsActionable && item.Status != Sdmm.Core.Installing.SyncStatus.FromSmr;
 
     public string Status => Item.Status switch
     {
         Sdmm.Core.Installing.SyncStatus.InSync => "In sync",
         Sdmm.Core.Installing.SyncStatus.Install => "Install",
-        Sdmm.Core.Installing.SyncStatus.FromSmr => canInstallFromSmr ? "Install from SMR" : "From SMR",
+        Sdmm.Core.Installing.SyncStatus.FromSmr => "From SMR",
         Sdmm.Core.Installing.SyncStatus.Remove => "Remove",
         Sdmm.Core.Installing.SyncStatus.ServerOnly => "Server only",
         Sdmm.Core.Installing.SyncStatus.ClientOnly => "Game only",

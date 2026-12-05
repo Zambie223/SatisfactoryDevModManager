@@ -19,22 +19,11 @@
     <SolidColorBrush x:Key="GreyButtonHoverBrush" Color="#6B6B6B" />
     <SolidColorBrush x:Key="TextBrush" Color="#F2F2F2" />
     <SolidColorBrush x:Key="SubtleTextBrush" Color="#A8A8A8" />
-    <!--
-        Accent palette. These four keys are referenced with DynamicResource everywhere, because Brand.ApplyPalette swaps
-        them at runtime between the "Orange." and "Green." palettes below.
-    -->
+    <!-- Accent palette -->
     <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource AccentColor}" />
     <SolidColorBrush x:Key="AccentHoverBrush" Color="#FFAD4D" />
     <SolidColorBrush x:Key="AccentTextBrush" Color="#1D1D1D" />
     <SolidColorBrush x:Key="SelectionBrush" Color="#3B3127" />
-    <SolidColorBrush x:Key="Orange.AccentBrush" Color="{StaticResource AccentColor}" />
-    <SolidColorBrush x:Key="Orange.AccentHoverBrush" Color="#FFAD4D" />
-    <SolidColorBrush x:Key="Orange.AccentTextBrush" Color="#1D1D1D" />
-    <SolidColorBrush x:Key="Orange.SelectionBrush" Color="#3B3127" />
-    <SolidColorBrush x:Key="Green.AccentBrush" Color="#45C46A" />
-    <SolidColorBrush x:Key="Green.AccentHoverBrush" Color="#66D886" />
-    <SolidColorBrush x:Key="Green.AccentTextBrush" Color="#0E1A11" />
-    <SolidColorBrush x:Key="Green.SelectionBrush" Color="#1F3526" />
     <SolidColorBrush x:Key="OkBrush" Color="#5CBA1D" />
     <SolidColorBrush x:Key="WarnBrush" Color="#E8B339" />
     <!-- Mods SMR reports as broken (like SMM's red) -->

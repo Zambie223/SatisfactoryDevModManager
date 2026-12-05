@@ -29,14 +29,6 @@
                 </UniformGrid>
                 <Button Style="{StaticResource GreyButton}" Content="Compare…" Command="{Binding CompareCommand}" HorizontalContentAlignment="Center" Margin="0,0,0,6"
                         ToolTip="See which mods two modpacks share and which each one is missing" AutomationProperties.Name="Compare modpacks" />
-                <!-- SMM profiles as modpacks -->
-                <StackPanel Visibility="{Binding IsVariant, Converter={StaticResource BoolToVis}}">
-                    <TextBlock Text="From an SMM profile" Foreground="{StaticResource SubtleTextBrush}" Margin="0,6,0,4" />
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Style="{StaticResource GreyButton}" Content="Import" Command="{Binding ImportSmmProfileCommand}" Margin="6,0,0,0" />
-                        <ComboBox ItemsSource="{Binding SmmProfiles}" SelectedItem="{Binding SelectedSmmProfile}" Background="{StaticResource ControlOnPanelBrush}" />
-                    </DockPanel>
-                </StackPanel>
             </StackPanel>
             <ListBox ItemsSource="{Binding Packs}" SelectedItem="{Binding Selected}" Background="{StaticResource BgBrush}" BorderThickness="0">
                 <ListBox.ItemTemplate>

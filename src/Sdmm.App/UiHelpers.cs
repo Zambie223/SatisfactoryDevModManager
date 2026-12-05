@@ -28,14 +28,6 @@ public static class DarkTitleBar
     }
 }
 
-/// <summary>Visible only when every bound value is true (for example a setting and a row property).</summary>
-public sealed class AllTrueToVisibilityConverter : IMultiValueConverter
-{
-    public object Convert(object?[] values, Type targetType, object? parameter, CultureInfo culture) =>
-        values.All(v => v is true) ? Visibility.Visible : Visibility.Collapsed;
-    public object[] ConvertBack(object? value, Type[] targetTypes, object? parameter, CultureInfo culture) => throw new NotSupportedException();
-}
-
 /// <summary>null → Visible, anything else → Collapsed (placeholder shown until something is picked).</summary>
 public sealed class NullToVisibleConverter : IValueConverter
 {

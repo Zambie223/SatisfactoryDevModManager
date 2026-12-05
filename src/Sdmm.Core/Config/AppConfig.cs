@@ -101,8 +101,6 @@ public sealed class AppConfig
     public bool VerboseLogging { get; set; }
     /// <summary>Write server login names in the log files. Off by default: they're replaced with "&lt;login&gt;" so logs can be shared.</summary>
     public bool LogLoginNames { get; set; }
-    /// <summary>Branding variant (see Brand in the app).</summary>
-    public bool Variant { get; set; }
 
     /// <summary>Where settings and the default download cache live: %LOCALAPPDATA%\<see cref="Product.Id"/>.</summary>
     public static string DataDirectory { get; } =

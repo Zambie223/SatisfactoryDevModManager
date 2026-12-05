@@ -181,7 +181,6 @@ public sealed partial class ModpacksViewModel : ObservableObject
 
     public MainViewModel Main => _main;
     public ObservableCollection<ModpackItem> Packs { get; }
-    public IReadOnlyList<string> SmmProfiles { get; }
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(ExportCommand), nameof(DeleteCommand), nameof(ApplyCommand), nameof(DuplicateCommand))]
@@ -189,13 +188,11 @@ public sealed partial class ModpacksViewModel : ObservableObject
 
     [ObservableProperty] private ModpackModRow? _selectedRow;
     [ObservableProperty] private bool _removeOthers = true;
-    [ObservableProperty] private string? _selectedSmmProfile;
 
     public string TargetText => _main.SelectedInstall is { } i
         ? $"Applies to {(i.IsServer ? "the server " : "")}'{i.Name}'. The right files for its platform are picked automatically, and mods marked for the other side are skipped."
         : "Pick a game or server in the main window to apply modpacks to.";
 
-    public bool IsVariant => Brand.Current.IsVariant;
 
     public ModpacksViewModel(MainViewModel main, IDialogs dialogs)
     {
@@ -203,8 +200,6 @@ public sealed partial class ModpacksViewModel : ObservableObject
         _dialogs = dialogs;
         Packs = new ObservableCollection<ModpackItem>(main.Modpacks.Select(Item));
         Selected = Packs.FirstOrDefault();
-        SmmProfiles = IsVariant ? main.SmmSettings.Profiles.Keys.Order(StringComparer.OrdinalIgnoreCase).ToList() : [];
-        SelectedSmmProfile = SmmProfiles.FirstOrDefault();
         _main.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(MainViewModel.IsBusy)) ApplyCommand.NotifyCanExecuteChanged(); };
         Packs.CollectionChanged += (_, _) => CompareCommand.NotifyCanExecuteChanged();
         _ = LoadStatusesAsync();
@@ -333,15 +328,6 @@ public sealed partial class ModpacksViewModel : ObservableObject
         {
             _dialogs.Error("Import modpack", ex.Message);
         }
-    }
-
-    [RelayCommand]
-    private void ImportSmmProfile()
-    {
-        if (!IsVariant || SelectedSmmProfile is null) return;
-        if (!_main.SmmSettings.Profiles.TryGetValue(SelectedSmmProfile, out var profile)) return;
-        Add(ModpackIO.FromSmmProfile(profile, DateTimeOffset.UtcNow));
-        _ = LoadStatusesAsync();
     }
 
     private bool HasSelection() => Selected is not null;

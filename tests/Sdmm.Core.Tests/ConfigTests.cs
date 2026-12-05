@@ -9,7 +9,7 @@ public class ConfigTests
     [Fact]
     public void DataLivesInLocalAppDataRegardlessOfExeLocation()
     {
-        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "SatisfactoryDevModManager");
+        var expected = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Product.Id);
         Assert.Equal(expected, AppConfig.DataDirectory);
         Assert.Equal(Path.Combine(expected, AppConfig.FileName), AppConfig.DefaultPath);
         Assert.Equal(Path.Combine(expected, "cache"), new AppConfig().ResolveCacheDirectory());
@@ -34,6 +34,20 @@ public class ConfigTests
         cfg.Installs.Add(new InstallConfig { Name = "x", Path = "C:\\Games" });
         cfg.Save(path);
         Assert.DoesNotContain("isRemote", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void SettingsFromOlderVersionsWithUnknownKeysStillLoad()
+    {
+        // Older versions saved keys this one no longer has (such as "variant"); they're ignored and dropped on save.
+        using var tmp = new TempDir();
+        var path = tmp.Combine(AppConfig.FileName);
+        File.WriteAllText(path, """{ "schema": 1, "variant": true, "sources": { "users": ["alice"] } }""");
+
+        var loaded = AppConfig.Load(path);
+        Assert.Equal(["alice"], loaded.Sources.Users);
+        loaded.Save(path);
+        Assert.DoesNotContain("variant", File.ReadAllText(path));
     }
 
     [Fact]

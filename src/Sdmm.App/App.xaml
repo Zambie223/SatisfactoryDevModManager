@@ -12,7 +12,6 @@
             <BooleanToVisibilityConverter x:Key="BoolToVis" />
             <local:NullToCollapsedConverter x:Key="NullToCollapsed" />
             <local:NullToVisibleConverter x:Key="NullToVisible" />
-            <local:AllTrueToVisibilityConverter x:Key="AllTrueToVis" />
             <local:EmptyToVisibleConverter x:Key="EmptyToVisible" />
             <local:EmptyToCollapsedConverter x:Key="EmptyToCollapsed" />
             <local:NotConverter x:Key="Not" />

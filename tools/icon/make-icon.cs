@@ -2,9 +2,8 @@
 #:property UseWPF=true
 #:property PublishAot=false
 // Draws the Satisfactory Dev Mod Manager icon and writes sdmm.ico (16-256 px), sdmm-256.png and sdmm-512.png.
-// Usage: dotnet run tools/icon/make-icon.cs -- <output folder> [--all-png] [--variant]
+// Usage: dotnet run tools/icon/make-icon.cs -- <output folder> [--all-png]
 //   --all-png   also writes one PNG per icon size (for checking how each size looks)
-//   --variant   the green variant (variant.ico, variant-256.png, variant-512.png)
 // Needs the Bahnschrift font (included with Windows 10 1709 and later). The artwork is original: an industrial
 // window frame with a "</>" dev mark and SDMM lettering. It is not derived from SMM's artwork.
 using System.Globalization;
@@ -17,19 +16,18 @@ var outDir = args.FirstOrDefault(a => !a.StartsWith("--")) ?? "icon-out";
 bool allPng = args.Contains("--all-png");
 Directory.CreateDirectory(outDir);
 
-bool variant = args.Contains("--variant");
 
 var charcoal = Brush("#23272D");
 var cream = Brush("#F6F1E7");
 var grey = Brush("#8C949E");
 // Default: orange body and accents. Variant: green body and accents.
-var body = variant ? Brush("#2F5D3A") : Brush("#F39A2D");
-var accent = variant ? Brush("#8BD450") : Brush("#F39A2D");
+var body = Brush("#F39A2D");
+var accent = Brush("#F39A2D");
 var orange = accent; // the title-bar mark, the "active" window button and the strip text
-string mark = variant ? "$" : "</>";
-string letters = variant ? "SBM" : "SDMM";
-string line2 = variant ? "BLACK MARKET" : "DEV MOD MANAGER";
-string prefix = variant ? "variant" : "sdmm";
+string mark = "</>";
+string letters = "SDMM";
+string line2 = "DEV MOD MANAGER";
+string prefix = "sdmm";
 var face = new Typeface(new FontFamily("Bahnschrift"), FontStyles.Normal, FontWeights.Bold, FontStretches.Condensed);
 var faceSemi = new Typeface(new FontFamily("Bahnschrift"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.SemiCondensed);
 
@@ -78,7 +76,7 @@ void DrawMedium(DrawingContext dc)
     dc.DrawRoundedRectangle(charcoal, null, new Rect(12, 24, 232, 58), 24, 24);
     dc.DrawRectangle(charcoal, null, new Rect(12, 58, 232, 24));
     dc.DrawRectangle(orange, null, new Rect(190, 44, 28, 18));
-    DrawText(dc, letters, face, variant ? 120 : 104, cream, charcoal, 16, new Point(128, 160), TextAlignment.Center);
+    DrawText(dc, letters, face, 104, cream, charcoal, 16, new Point(128, 160), TextAlignment.Center);
     dc.DrawRoundedRectangle(null, new Pen(charcoal, 20), frame, 24, 24);
 }
 
@@ -92,7 +90,7 @@ void DrawSmall(DrawingContext dc)
     dc.DrawRectangle(orange, null, new Rect(170, 52, 34, 22));
     // No outline here: at 16-24 px an outline eats most of the glyph's pixels. DrawText centres on the glyph
     // bounds, so the slash's descender stays inside the frame.
-    DrawText(dc, mark, face, variant ? 130 : 150, cream, null, 0, new Point(128, 166), TextAlignment.Center);
+    DrawText(dc, mark, face, 150, cream, null, 0, new Point(128, 166), TextAlignment.Center);
     dc.DrawRoundedRectangle(null, new Pen(charcoal, 24), frame, 28, 28);
 }
 

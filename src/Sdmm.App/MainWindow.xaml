@@ -148,9 +148,6 @@
                                                       ToolTip="Mods with dev builds in your GitHub sources, or installed by SDMM from GitHub" />
                                         <ToggleButton Style="{StaticResource FilterChip}" Content="Imported zip" IsChecked="{Binding FromZip}"
                                                       ToolTip="Mods added with Install from zip" />
-                                        <ToggleButton Style="{StaticResource FilterChip}" Content="SMR" IsChecked="{Binding FromSmr}"
-                                                      Visibility="{Binding IsVariant, Source={x:Static local:Brand.Current}, Converter={StaticResource BoolToVis}}"
-                                                      ToolTip="Mods published on SMR (ficsit.app)" />
                                     </WrapPanel>
 
                                     <TextBlock Style="{StaticResource FilterGroupHeader}" Text="Installed here by" />
@@ -205,31 +202,6 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
-                <!-- SMR catalog, hand back and takeover -->
-                <WrapPanel Margin="12,0,12,8"
-                           Visibility="{Binding IsVariant, Source={x:Static local:Brand.Current}, Converter={StaticResource BoolToVis}}">
-                    <Button Style="{StaticResource AccentButton}" Command="{Binding BrowseSmrCommand}" Margin="0,0,6,0" AutomationProperties.Name="Browse SMR"
-                            ToolTip="Search SMR (ficsit.app) and install mods with their dependencies into the selected game or server">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE719;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock Text="Browse SMR" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource GreyButton}" Command="{Binding TakeOverAllCommand}" Margin="0,0,6,0" AutomationProperties.Name="Take over all"
-                            ToolTip="Make SDMM manage the mods in this list that SMM, the host or a hand copy installed: only the ones in your sources, or all of them. Asks first.">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE8D7;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock Text="Take over all" />
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource GreyButton}" Command="{Binding HandBackAllCommand}" Margin="0" AutomationProperties.Name="Hand back all" ToolTipService.ShowOnDisabled="True"
-                            ToolTip="Give every mod SDMM took over back to its previous manager (the host, or SMM on games SMM manages), and SMR mods SDMM installed back to SMM. Asks first.">
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                            <TextBlock Text="Hand back all" />
-                        </StackPanel>
-                    </Button>
-                </WrapPanel>
             </StackPanel>
 
             <StackPanel Grid.Row="1">
@@ -517,39 +489,15 @@
                                 <TextBlock Text="{Binding ProblemsText}" TextWrapping="Wrap" Foreground="{StaticResource TextBrush}" Margin="0,6,0,0" />
                                 <Button Style="{StaticResource AccentButton}" Margin="0,8,0,0" HorizontalAlignment="Left"
                                         Visibility="{Binding HasUnmetDependencies, Converter={StaticResource BoolToVis}}"
-                                        ToolTip="Install what this mod needs from your GitHub sources (or SMR, where that's available). Shows what will change first."
+                                        ToolTip="Install what this mod needs from your GitHub sources. Shows what will change first."
                                         Command="{Binding DataContext.InstallDependenciesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                         CommandParameter="{Binding}" Content="Install missing dependencies" />
                             </StackPanel>
                         </Border>
 
-                        <TextBlock Style="{StaticResource Header}" Text="Install from" Margin="0,16,0,6">
-                            <TextBlock.Visibility>
-                                <MultiBinding Converter="{StaticResource AllTrueToVis}">
-                                    <Binding Path="IsVariant" Source="{x:Static local:Brand.Current}" />
-                                    <Binding Path="CanChooseSource" />
-                                </MultiBinding>
-                            </TextBlock.Visibility>
-                        </TextBlock>
-                        <UniformGrid Columns="2" Margin="0,0,0,4">
-                            <UniformGrid.Visibility>
-                                <MultiBinding Converter="{StaticResource AllTrueToVis}">
-                                    <Binding Path="IsVariant" Source="{x:Static local:Brand.Current}" />
-                                    <Binding Path="CanChooseSource" />
-                                </MultiBinding>
-                            </UniformGrid.Visibility>
-                            <RadioButton Style="{StaticResource TabButton}" GroupName="{Binding ModReference, StringFormat=src-{0}}" IsChecked="{Binding IsGitHubSource}"
-                                         AutomationProperties.Name="Dev build (GitHub)" Content="Dev build (GitHub)" />
-                            <RadioButton Style="{StaticResource TabButton}" GroupName="{Binding ModReference, StringFormat=src-{0}}" IsChecked="{Binding UseSmrSource}"
-                                         AutomationProperties.Name="SMR release" Content="SMR release" />
-                        </UniformGrid>
                         <TextBlock Style="{StaticResource Header}" Text="Version" Margin="0,10,0,6" />
                         <ComboBox ItemsSource="{Binding Builds}" SelectedItem="{Binding SelectedBuild}" DisplayMemberPath="Display"
-                                  Background="{StaticResource ControlOnPanelBrush}"
-                                  Visibility="{Binding IsGitHubSource, Converter={StaticResource BoolToVis}}" />
-                        <ComboBox ItemsSource="{Binding SmrVersions}" SelectedItem="{Binding SelectedSmrVersion}" DisplayMemberPath="Display"
-                                  Background="{StaticResource ControlOnPanelBrush}"
-                                  Visibility="{Binding UseSmrSource, Converter={StaticResource BoolToVis}}" />
+                                  Background="{StaticResource ControlOnPanelBrush}" />
                         <TextBlock Text="{Binding InstallSourceText}" Foreground="{StaticResource SubtleTextBrush}" FontSize="12" TextWrapping="Wrap" Margin="0,6,0,0"
                                    Visibility="{Binding InstallSourceText, Converter={StaticResource EmptyToCollapsed}}" />
 
@@ -558,34 +506,6 @@
                                 HorizontalContentAlignment="Center"
                                 Command="{Binding DataContext.InstallCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                 CommandParameter="{Binding}" />
-                        <!-- Take over a mod another tool installed, or hand it back -->
-                        <StackPanel Visibility="{Binding IsVariant, Source={x:Static local:Brand.Current}, Converter={StaticResource BoolToVis}}">
-                            <Button Style="{StaticResource AccentButton}" Margin="0,8,0,0" Padding="12,8" HorizontalContentAlignment="Center"
-                                    Visibility="{Binding CanTakeOver, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="Make SDMM manage this mod from now on, so it can update or remove it. Asks first." AutomationProperties.Name="Take over"
-                                    Command="{Binding DataContext.TakeOverCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE8D7;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Text="Take over" />
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{StaticResource GreyButton}" Margin="0,8,0,0" Padding="12,8" HorizontalContentAlignment="Center"
-                                    Visibility="{Binding CanHandBack, Converter={StaticResource BoolToVis}}" ToolTipService.ShowOnDisabled="True"
-                                    ToolTip="{Binding HandBackTip}" AutomationProperties.Name="{Binding HandBackText}"
-                                    Command="{Binding DataContext.HandBackCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}">
-                                <StackPanel Orientation="Horizontal">
-                                    <TextBlock Text="&#xE72B;" FontFamily="{StaticResource IconFont}" VerticalAlignment="Center" Margin="0,0,8,0" />
-                                    <TextBlock Text="{Binding HandBackText}" />
-                                </StackPanel>
-                            </Button>
-                            <Button Style="{StaticResource AccentButton}" Margin="0,8,0,0" Padding="12,8" HorizontalContentAlignment="Center"
-                                    Visibility="{Binding SmmWillReplace, Converter={StaticResource BoolToVis}}"
-                                    ToolTip="Take this mod out of the SMM profiles that list it, so SMM stops putting its version back. Asks first."
-                                    Command="{Binding DataContext.RemoveFromSmmProfilesCommand, RelativeSource={RelativeSource AncestorType=Window}}"
-                                    CommandParameter="{Binding}" Content="Remove from SMM profiles" />
-                        </StackPanel>
                         <UniformGrid Columns="2" Margin="0,8,0,0">
                             <Button Style="{StaticResource GreyButton}" Content="Remove" Margin="0,0,4,0" HorizontalContentAlignment="Center"
                                     Command="{Binding DataContext.RemoveCommand, RelativeSource={RelativeSource AncestorType=Window}}"

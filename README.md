@@ -133,9 +133,9 @@ When a dependency is missing or the wrong version, a banner above the list offer
 ## How it coexists with SMM
 
 - Each mod folder the tool installs gets a `.sdmm.json` marker, never SMM's `.smm` marker, because ficsit-cli deletes `.smm` folders that are not in the profile it applies.
-- It never changes folders that have `.smm` or no marker at all without asking you first.
+- It never changes folders that have `.smm` or no marker at all.
 - It refuses to install a mod that an SMM profile for that install contains (directly or through the lockfile), because SMM would overwrite it on its next apply. **Remove the mod from your SMM profile first.**
-- It never edits SMM's `profiles.json` without asking you first, and never edits `installations.json`.
+- It never edits SMM's `profiles.json` or `installations.json`.
 
 ## Publishing your mod builds (for mod authors)
 
