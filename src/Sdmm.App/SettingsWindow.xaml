@@ -46,7 +46,7 @@
             <!-- ===== Games & servers ===== -->
             <DockPanel x:Name="GamesPage">
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Header}" Text="Games &amp; servers" />
-                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}">Your games and dedicated servers (hosted ones such as Indifferent Broccoli, or one on this PC). <Run Text="{x:Static core:Product.Short}" /> only ever changes mod folders it created itself (marked with .sdmm.json); SMM-managed and hand-installed mods are left alone.</TextBlock>
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}">Your games and dedicated servers (rented from a host, or running on this PC). <Run Text="{x:Static core:Product.Short}" /> only ever changes mod folders it created itself (marked with .sdmm.json); SMM-managed and hand-installed mods are left alone.</TextBlock>
                 <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}"
                            Text="Launch options are the switches Play passes to that game, for example -DX12 or -log. Click the cell to edit. Steam's own launch options don't apply here, because Play starts the game's exe directly." />
                 <WrapPanel DockPanel.Dock="Top" Margin="0,4,0,10">
@@ -196,7 +196,7 @@
                 <StackPanel Margin="0,0,8,0">
                     <TextBlock Style="{StaticResource Header}" Text="VirusTotal check (optional)" />
                     <TextBlock Style="{StaticResource Hint}"
-                               Text="Checks each mod file with VirusTotal the first time it's installed, using your own free VirusTotal key. A file that antivirus engines flag asks before installing; everything else just goes in the activity log. If VirusTotal can't be reached or the key's daily limit is used up, installing carries on and the log says what wasn't checked." />
+                               Text="Checks each mod file with VirusTotal the first time it's installed, using your own free VirusTotal key. A file that antivirus engines flag asks before installing; other results are noted in the activity log. If VirusTotal can't be reached or the key's daily limit is used up, installing carries on and the log says what wasn't checked." />
                     <CheckBox Content="Check new mod files with VirusTotal before installing" IsChecked="{Binding VirusTotalEnabledDraft}" Margin="0,2,0,8" />
 
                     <Expander Header="How to get a free API key" Margin="0,0,0,10">

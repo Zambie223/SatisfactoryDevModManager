@@ -2,13 +2,13 @@
 
 <img src="docs/sdmm-logo.png" alt="SDMM logo" width="160">
 
-A small mod manager for Satisfactory **dev builds**. It installs mod builds from GitHub releases next to what SMM (Satisfactory Mod Manager) manages, without breaking SMM-managed mods. It works on your own game and on dedicated servers, both hosted ones (such as Indifferent Broccoli, over SFTP or FTP) and ones running on your own PC. It is meant for a few people who make mods together and want to test each other's builds before uploading them to the mod repository.
+A small mod manager for Satisfactory **dev builds**. It installs mod builds from GitHub releases next to what SMM (Satisfactory Mod Manager) manages, without breaking SMM-managed mods. It works on your own game and on dedicated servers, both hosted ones (over SFTP or FTP) and ones running on your own PC. It is meant for a few people who make mods together and want to test each other's builds before uploading them to the mod repository.
 
 SML needs no changes: it loads any valid plugin folder under `FactoryGame/Mods`.
 
 SDMM is an unofficial community tool. It is not affiliated with or endorsed by Coffee Stain Studios or the Satisfactory Modding team, makers of Satisfactory Mod Manager (SMM) and Satisfactory Mod Loader (SML).
 
-Multiplayer Status: tested and working with Indifferent Broccoli hosted servers over SFTP. Other hosts and FTP/FTPS connections should work the same way but haven't been tried yet. Dedicated servers on your own PC are supported (SDMM changes their folder directly, as it does for your game) but haven't been tried with a running server yet.
+**Multiplayer status:** tested and working with Indifferent Broccoli hosted servers over SFTP. Other hosts and FTP/FTPS connections should work the same way but haven't been tried yet. Dedicated servers on your own PC are supported (SDMM changes their folder directly, as it does for your game) but haven't been tried with a running server yet.
 
 ## Testing a dev build of a mod you normally get through SMM
 
@@ -26,7 +26,7 @@ SDMM manages dedicated servers rented from a host and dedicated servers running 
 
 Click **Add server…** (in Server mode, or under **Settings → Games & servers**) and pick the kind:
 
-- **Hosted server** (Indifferent Broccoli, G-Portal and other hosts): enter the SFTP (or FTP/FTPS) login from your host's panel, then click **Test connection** before saving.
+- **Hosted server** (rented from a game server host): enter the SFTP (or FTP/FTPS) login from your host's panel, then click **Test connection** before saving.
   - The test connects and checks the game folder. If `FactoryGame` is a level or two below the folder you typed, it offers to use that folder instead, so you can leave **Game folder** as `/` if you're unsure.
   - If the host hides the `Engine` folder, set **Platform** (usually LinuxServer).
   - The server's key or certificate is saved on first connect, and a different one later is refused.
@@ -44,12 +44,12 @@ A hosted server's login is saved in SDMM's settings file (`%LOCALAPPDATA%\Satisf
 
 **Stop a hosted server before changing its mods.** Hosted servers (Indifferent Broccoli, for one) lock their files while the game server is running, so SDMM can't change them. SDMM checks when it reads the server and before every change. If the server refuses, SDMM tells you it's probably running: stop it in your host's panel, wait until it shows as stopped, and click **Try again**. Start the server again when you're done.
 
-Hosting a game from your own Satisfactory client (not a dedicated server) is just your game: manage it under My game.
+Hosting a game from your own Satisfactory client (not a dedicated server) counts as your game: manage it under My game.
 
 **Sync with server…** (sidebar, under Multiplayer) compares your game with the server. It can make your game match the server, or make the server match your game, so SML lets you join. It installs the right build for the side being changed (Windows for your game, LinuxServer or WindowsServer for the server). It follows SML's own rules for joining:
 
 - Versions must match, unless a mod's `.uplugin` sets a `RemoteVersionRange` that allows others.
-- A mod that one side has and the other lacks blocks joining, unless its `.uplugin` sets `"RequiredOnRemote": false`. Mods like that (the server-only DepotNetworkFix, or client-only mods) are never copied to or removed from the other side.
+- A mod that one side has and the other lacks blocks joining, unless its `.uplugin` sets `"RequiredOnRemote": false`. Mods like that (server-only or client-only mods) are never copied to or removed from the other side.
 - Dev builds on the side being changed that the other side doesn't have are offered for removal. SMM-managed mods are reported rather than changed.
 
 Tick or untick each line before you click **Match**.
@@ -89,7 +89,7 @@ Without a token, GitHub allows 60 requests per hour. Each **Check for new mod bu
 
 The token is stored encrypted with Windows DPAPI for your Windows account, in SDMM's settings file (`%LOCALAPPDATA%\SatisfactoryDevModManager\sdmm.config.json`), and it is only sent to `api.github.com`. Don't paste it anywhere else. You can revoke it on the same GitHub page at any time.
 
-A fine-grained token can only read private repos owned by its resource owner (you, or an organization you choose). To read a friend's private repos, either use an organization you both belong to as the resource owner, or have them make the mod repos public.
+A fine-grained token can only read private repos owned by its resource owner (you, or an organization you choose). To read private repos that belong to someone else, either use an organization you both belong to as the resource owner, or have them make the mod repos public.
 
 A topic filter under **Settings → Mod sources** also cuts the request count, because unrelated repos aren't scanned.
 
@@ -132,14 +132,14 @@ When a dependency is missing or the wrong version, a banner above the list offer
 
 ## How it coexists with SMM
 
-- Each mod folder the tool installs gets a `.sdmm.json` marker, never SMM's `.smm` marker, because ficsit-cli deletes `.smm` folders that are not in the profile it applies.
+- Each mod folder SDMM installs gets a `.sdmm.json` marker, never SMM's `.smm` marker, because ficsit-cli deletes `.smm` folders that are not in the profile it applies.
 - It never changes folders that have `.smm` or no marker at all.
 - It refuses to install a mod that an SMM profile for that install contains (directly or through the lockfile), because SMM would overwrite it on its next apply. **Remove the mod from your SMM profile first.**
 - It never edits SMM's `profiles.json` or `installations.json`.
 
 ## Publishing your mod builds (for mod authors)
 
-- Tag each release `v<SemVersion>`, exactly matching `SemVersion` in the `.uplugin`. The tool blocks a mismatch.
+- Tag each release `v<SemVersion>`, exactly matching `SemVersion` in the `.uplugin`. SDMM blocks a mismatch.
 - **Bump the SemVersion on every build you share.** SML requires the client and server versions to be equal in both directions. Two different builds with the same version pass that check and then desync.
 - For dev builds, use a `-dev.N` prerelease (for example `1.2.0-dev.3`) and mark the GitHub release as a prerelease. Avoid prerelease forms with an equal numeric field before a differing one (for example `rc.1.5` vs `rc.1.6`), because SML orders those wrongly.
 - Upload Alpakit's per-target zips from `Saved/ArchivedPlugins/<Mod>/` unchanged: `<Mod>-Windows.zip`, `<Mod>-WindowsServer.zip`, `<Mod>-LinuxServer.zip`.
@@ -168,13 +168,13 @@ Under **Settings → Security**, SDMM can check each mod file with [VirusTotal](
 
 ```
 SatisfactoryDevModManager-cli installs                      list your games and servers
-SatisfactoryDevModManager-cli mods --on "IB Server"         dev mods there: installed, newest, status
-SatisfactoryDevModManager-cli install AutoTrains            install or update a mod (newest build)
-SatisfactoryDevModManager-cli install AutoTrains v1.4.14    a specific build
-SatisfactoryDevModManager-cli remove AutoTrains
-SatisfactoryDevModManager-cli update --on "IB Server" --yes update every dev build that has a newer one
-SatisfactoryDevModManager-cli match --game "Steam (C:)" --server "IB Server" --change server
-SatisfactoryDevModManager-cli modpack "Coop" --on "IB Server"
+SatisfactoryDevModManager-cli mods --on "My Server"         dev mods there: installed, newest, status
+SatisfactoryDevModManager-cli install ExampleMod            install or update a mod (newest build)
+SatisfactoryDevModManager-cli install ExampleMod v1.2.0     a specific build
+SatisfactoryDevModManager-cli remove ExampleMod
+SatisfactoryDevModManager-cli update --on "My Server" --yes update every dev build that has a newer one
+SatisfactoryDevModManager-cli match --game "Steam (C:)" --server "My Server" --change server
+SatisfactoryDevModManager-cli modpack "Coop" --on "My Server"
 ```
 
 - `--on` picks a game or server by its name in the app (or its number from `installs`). Without it, the game you last picked in the app is used.

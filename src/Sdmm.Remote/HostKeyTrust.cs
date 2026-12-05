@@ -30,7 +30,7 @@ public sealed class HostKeyTrust
         if (Trusted is not null)
         {
             if (string.Equals(Trusted, fingerprint, StringComparison.Ordinal)) return true;
-            Rejected = $"The server's key changed (saved {Trusted}, now {fingerprint}). This can mean the host rebuilt the server, or that someone is intercepting the connection. Check with the host, then clear the saved fingerprint in the install settings to accept the new key.";
+            Rejected = $"The server's key changed (saved {Trusted}, now {fingerprint}). This can mean the host rebuilt the server, or that someone is intercepting the connection. Check with the host, then click Forget next to Saved key in the server's settings to accept the new key.";
             return false;
         }
         if (!ConfirmNew(fingerprint))

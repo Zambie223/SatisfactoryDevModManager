@@ -87,7 +87,7 @@ public sealed class InstallPlanner
                         break;
                     case ModOwner.Unmanaged:
                         issues.Add(new(IssueLevel.Blocked, "UNMANAGED_FOLDER", modRef,
-                            $"{m.Folder} exists but was not installed by this tool or SMM (no marker). Delete or move it yourself if it should be replaced."));
+                            $"{m.Folder} exists but was not installed by {Product.Short} or SMM (no marker). Delete or move it yourself if it should be replaced."));
                         blocked = true;
                         break;
                     default:
@@ -175,7 +175,7 @@ public sealed class InstallPlanner
             {
                 if (dep.Optional) continue; // SML skips missing optional dependencies
                 issues.Add(new(IssueLevel.NeedsConfirmation, missingCode, d.ModReference,
-                    $"{d.ModReference} requires {dep.Name} {dep.SemVersionRange}, which is not installed. The game will not load {d.ModReference} without it; install it through SMM or this tool."));
+                    $"{d.ModReference} requires {dep.Name} {dep.SemVersionRange}, which is not installed. The game will not load {d.ModReference} without it; install it through SMM or {Product.Short}."));
                 continue;
             }
             var v = depDescriptor.EffectiveVersion;

@@ -34,7 +34,7 @@
                            FontSize="14" VerticalAlignment="Top" Margin="0,1,10,0" />
                 <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}">
                     You can add or change your token at any time from the sidebar:
-                    <Bold>Settings → GitHub token</Bold>. <Run Text="{x:Static core:Product.Short}" /> works without one; it just hits GitHub's limit sooner.
+                    <Bold>Settings → GitHub token</Bold>. <Run Text="{x:Static core:Product.Short}" /> works without one, but reaches GitHub's limit sooner.
                 </TextBlock>
             </DockPanel>
         </Border>

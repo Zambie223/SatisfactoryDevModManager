@@ -25,7 +25,7 @@
                            Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" Margin="0,0,16,0" />
                 <StackPanel>
                     <TextBlock Text="Hosted server" FontSize="15" FontWeight="SemiBold" />
-                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0">Rented from a host such as Indifferent Broccoli or G-Portal. <Run Text="{x:Static core:Product.Short}" /> connects with the SFTP or FTP login shown in your host's panel.</TextBlock>
+                    <TextBlock TextWrapping="Wrap" Foreground="{StaticResource SubtleTextBrush}" Margin="0,3,0,0">Rented from a game server host. <Run Text="{x:Static core:Product.Short}" /> connects with the SFTP or FTP login shown in your host's panel.</TextBlock>
                 </StackPanel>
             </DockPanel>
         </Button>

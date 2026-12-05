@@ -7,7 +7,7 @@
         Background="{StaticResource PanelBrush}" Foreground="{StaticResource TextBrush}" FontSize="13">
     <DockPanel Margin="18,14,18,16">
         <TextBlock DockPanel.Dock="Top" Style="{StaticResource Hint}"
-                   Text="SML only lets you join when your mods agree with the server's: same versions (unless a mod's RemoteVersionRange allows others), and no mod on one side that the other needs. Mods only one side needs (RequiredOnRemote: false in their .uplugin, like the server-only DepotNetworkFix or client-only mods) are never copied to or removed from the other side. 'Compare' reads both sides; 'Match' installs and removes mods on the side being changed, for the ticked lines." />
+                   Text="SML only lets you join when your mods agree with the server's: same versions (unless a mod's RemoteVersionRange allows others), and no mod on one side that the other needs. Server-only and client-only mods (RequiredOnRemote: false in their .uplugin) are never copied to or removed from the other side. 'Compare' reads both sides; 'Match' installs and removes mods on the side being changed, for the ticked lines." />
         <UniformGrid DockPanel.Dock="Top" Columns="2" Margin="0,0,0,10" MaxWidth="560" HorizontalAlignment="Left" IsEnabled="{Binding IsIdle}">
             <RadioButton Style="{StaticResource TabButton}" GroupName="SyncDir" IsChecked="{Binding SyncGameMatchesServer}" AutomationProperties.Name="Make my game match the server">
                 <TextBlock Text="Make my game match the server" />

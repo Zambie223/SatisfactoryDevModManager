@@ -727,7 +727,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (_dialogs.Confirm("Add mod sources",
                 $"{Product.Short} doesn't know where to look for mods yet, so the list stays empty.\n\n" +
                 "It finds dev builds in the GitHub releases of the users, organizations or repos you add under " +
-                "Settings → Mod sources (for example your own GitHub name and your friends').\n\nOpen Mod sources now?"))
+                "Settings → Mod sources (for example your own GitHub user name and those of the people you test with).\n\nOpen Mod sources now?"))
             _dialogs.ShowSources();
     }
 
@@ -1119,7 +1119,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         (EmptyState, EmptyStateText, EmptyStateButtonText) =
             IsServerMode && !HasServers ? (EmptyStateKind.NoServer,
-                "No server is set up yet. Add a hosted server (such as Indifferent Broccoli) with its SFTP or FTP login, or a dedicated server on this PC, to install and update its mods directly.", "Add server…")
+                "No server is set up yet. Add a hosted server with its SFTP or FTP login, or a dedicated server on this PC, to install and update its mods directly.", "Add server…")
             : IsServerMode && SelectedInstall is null ? (EmptyStateKind.NoServer, "Pick a server in the sidebar.", "")
             : !IsServerMode && !HasLocalInstalls ? (EmptyStateKind.NoInstall,
                 "No game installation is set up yet. Auto-detect finds Steam and Epic installs, or add the folder yourself.", "Games & servers…")

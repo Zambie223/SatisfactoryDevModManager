@@ -41,14 +41,14 @@ public sealed partial class VersionRange
         range = null;
         if (text is null)
         {
-            error = "Version range cannot be empty";
+            error = "The version range is empty";
             return false;
         }
         // SML: String.ParseIntoArray(CollectionStrings, "||") culls empty pieces.
         var pieces = text.Split("||", StringSplitOptions.RemoveEmptyEntries);
         if (pieces.Length == 0)
         {
-            error = "Version range cannot be empty";
+            error = "The version range is empty";
             return false;
         }
         var collections = new List<List<Comparator>>();
@@ -108,7 +108,7 @@ public sealed partial class VersionRange
         version = default;
         op = Op.Equals;
         var m = TemplatePattern().Match(s);
-        if (!m.Success) return $"Version '{s}' doesn't match SemVer pattern";
+        if (!m.Success) return $"'{s}' isn't a valid version";
         switch (m.Groups[1].Value)
         {
             case "<=": op = Op.LessEquals; break;
@@ -123,12 +123,12 @@ public sealed partial class VersionRange
             !TryNumber(m.Groups[3].Value, out var minor) ||
             !TryNumber(m.Groups[4].Value, out var patch))
         {
-            return $"Version '{s}' has a number that is too large";
+            return $"'{s}' has a version number that is too large";
         }
         if ((major == Wildcard || minor == Wildcard) && patch != Wildcard && patch != Unspecified)
-            return "Wildcard cannot be followed by version number";
+            return "A wildcard can't be followed by a version number";
         if (major == Wildcard && minor != Wildcard && minor != Unspecified)
-            return "Wildcard cannot be followed by version number";
+            return "A wildcard can't be followed by a version number";
         version = new Raw(major, minor, patch, m.Groups[5].Value);
         return null;
     }
@@ -154,7 +154,7 @@ public sealed partial class VersionRange
         {
             if (v.Major == Wildcard || v.Minor == Wildcard || v.Patch == Wildcard)
             {
-                error = "Unexpected Wildcard inside normal version comparator";
+                error = "A wildcard can't be used with <, <=, >, >= or ~";
                 return false;
             }
             // Tilde keeps unspecified numbers; it uses them to pick its upper bound.
@@ -168,10 +168,10 @@ public sealed partial class VersionRange
     {
         error = ParseTemplate(s, out v, out var op);
         if (error is not null) return false;
-        if (op != Op.Equals) { error = "Unexpected version comparator inside Hyphen Version Range"; return false; }
+        if (op != Op.Equals) { error = "A hyphen range (a - b) can't contain comparison operators"; return false; }
         if (v.Major == Wildcard || v.Minor == Wildcard || v.Patch == Wildcard)
         {
-            error = "Unexpected wildcard inside Hyphen Version Range";
+            error = "A hyphen range (a - b) can't contain wildcards";
             return false;
         }
         return true;
@@ -189,7 +189,7 @@ public sealed partial class VersionRange
         bool inclusive;
         if (r.Major == Unspecified)
         {
-            error = "Invalid Major version in right side of Hyphen Version Range";
+            error = "The upper end of a hyphen range (a - b) needs at least a major version";
             return false;
         }
         if (r.Minor == Unspecified)
@@ -239,14 +239,14 @@ public sealed partial class VersionRange
             var tok = tokens[i];
             if (tok == "-")
             {
-                error = "Unexpected hyphen";
+                error = "Unexpected hyphen in the version range";
                 return false;
             }
             bool hyphenFollows = i + 1 < tokens.Count && tokens[i + 1] == "-";
             if (hyphenFollows)
             {
-                if (pendingLeft is not null) { error = "Unexpected hyphen"; return false; }
-                if (i + 2 >= tokens.Count || tokens[i + 2] == "-") { error = "Unexpected hyphen"; return false; }
+                if (pendingLeft is not null) { error = "Unexpected hyphen in the version range"; return false; }
+                if (i + 2 >= tokens.Count || tokens[i + 2] == "-") { error = "Unexpected hyphen in the version range"; return false; }
                 pendingLeft = tok;
                 i++; // skip the hyphen
                 continue;
@@ -263,7 +263,7 @@ public sealed partial class VersionRange
 
         if (list.Count == 0)
         {
-            error = "Version Comparator Collection cannot be empty";
+            error = "Part of the version range is empty";
             return false;
         }
         result = list;

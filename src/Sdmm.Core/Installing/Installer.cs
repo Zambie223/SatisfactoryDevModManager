@@ -212,7 +212,7 @@ public sealed class Installer
         if (matches.Count == 0) throw new InvalidOperationException($"{modReference} is not installed.");
         var notOurs = matches.FirstOrDefault(m => m.Owner != ModOwner.Sdmm);
         if (notOurs is not null)
-            throw new InvalidOperationException($"{notOurs.Folder} was not installed by this tool ({notOurs.Owner}); leaving it alone.");
+            throw new InvalidOperationException($"{notOurs.Folder} was not installed by {Product.Short} ({notOurs.Owner}); leaving it alone.");
 
         var batchDir = InstallPaths.Combine(StagingDir, Guid.NewGuid().ToString("N"));
         foreach (var m in matches)
@@ -276,7 +276,7 @@ public sealed class Installer
         var name = folder[(folder.LastIndexOf('/') + 1)..];
         var m = ModScanner.Inspect(fs, folder, name, folder.Contains("/GameFeatures/", StringComparison.OrdinalIgnoreCase));
         if (m.Owner != ModOwner.Sdmm)
-            throw new InvalidOperationException($"{folder} is no longer managed by this tool ({m.Owner}); not replacing {modRef}.");
+            throw new InvalidOperationException($"{folder} is no longer managed by {Product.Short} ({m.Owner}); not replacing {modRef}.");
     }
 
     private void Rollback(IInstallFileSystem fs, List<Swap> done)
@@ -296,7 +296,7 @@ public sealed class Installer
             }
             catch (Exception ex)
             {
-                _log($"ROLLBACK FAILED for {s.Destination}: {ex.Message}. The previous copy may be in {s.OldDestination ?? "(none)"}.");
+                _log($"Rollback failed for {s.Destination}: {ex.Message}. The previous copy may be in {s.OldDestination ?? "(none)"}.");
             }
         }
     }
