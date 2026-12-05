@@ -2,7 +2,7 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
-## Unreleased
+## 0.4.7 (2026-12-05)
 
 ### Changed
 - Clearer wording in several hints and messages, including the Sync with server explanation, errors about invalid version ranges in a `.uplugin`, and the message shown when a server's key has changed.
