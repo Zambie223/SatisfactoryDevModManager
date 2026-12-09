@@ -2,14 +2,15 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
-## Unreleased
+## 0.4.8 (2026-12-09)
 
-The command line tool caught up with changes the app got since 0.4.0.
+The command line tool caught up with changes the app got since 0.4.0, and both exes are built with the December 2026 .NET security update.
 
 ### Added
 - **Command line `deps`:** installs missing or outdated dependencies of one mod (`deps <mod>`) or of every installed mod, from your sources and imported zips, like the app's **Install missing dependencies**. `mods` points it out when something is missing.
 
 ### Changed
+- Built with the December 2026 .NET 10 security update (runtime 10.0.16, SDK 10.0.405). Several of its fixes apply to this program's downloads and file handling: network connections on Windows, and reading zip files and JSON.
 - **Command line `modpack`:**
   - Mods that can't be found are left out and listed with the reason (a repo that isn't in your sources or can't be read, or no such build), and the rest of the modpack is applied, as in the app since 0.4.4. It exits with 3 when something was left out.
   - With `--newest`, a saved modpack is updated to the newer versions it installed, as in the app.
