@@ -1,4 +1,5 @@
 using System.Text;
+using Sdmm.Core;
 using Sdmm.Core.Cache;
 using Sdmm.Core.Config;
 using Sdmm.Core.Diagnostics;
@@ -33,40 +34,44 @@ internal sealed class CliException(string message, int code = Exit.Error) : Exce
 
 public static class Program
 {
-    public const string ExeName = "SatisfactoryDevModManager-cli";
+    /// <summary>The command line tool's name, as typed (the exe name without ".exe").</summary>
+    public static string ExeName => Path.GetFileNameWithoutExtension(Product.CliExeName ?? Product.Id + "-cli.exe");
 
-    public const string Help = """
-        Satisfactory Dev Mod Manager, command line. Manages dev builds from your GitHub sources and imported zips,
+    public static string Help => $"""
+        {Product.Name}, command line tool. Manages dev builds from your GitHub sources and imported zips,
         using the same settings, download cache and logs as the app.
 
-        Usage: SatisfactoryDevModManager-cli <command> [options]
+        Usage: {ExeName} <command> [options]
 
         Commands:
           installs                       List your games and servers.
           mods                           List dev mods for a game or server: installed version, newest build, status.
           install <mod> [<version>]      Install a mod's newest build (or that version), or update it.
-          remove <mod>                   Remove a dev build SDMM installed.
+          remove <mod>                   Remove a dev build {Product.Short} installed.
           update                         Update every installed dev build that has a newer build.
+          deps [<mod>]                   Install missing or outdated dependencies (of one mod, or of all installed mods)
+                                           from your sources and imported zips.
           match                          Make a game and a server match, so SML lets you join.
                                            --game <name> --server <name>
                                            --change game|server   the side to change (default: game)
           modpack <name or file>         Apply a saved modpack (by name) or a .modpack.json file.
-                                           --remove-others   also remove dev builds that aren't in the pack
-                                           --newest          newest builds instead of the pack's versions
+                                           --remove-others   also remove dev builds that aren't in the modpack
+                                           --newest          newest builds instead of the modpack's versions (a saved
+                                                             modpack is updated to them)
 
         Options:
           --on <name>                    The game or server to work on, by name or by number from 'installs'.
-                                         Default: the game last picked in the app.
-          --yes, -y                      Don't ask; answer yes to confirmations.
+                                         Default: the game last selected in the app.
+          --yes, -y                      Answer yes to confirmations.
           --accept-new-host-key          With --yes: trust a server key seen for the first time (otherwise it stops).
           --allow-flagged                With --yes: install files VirusTotal flags (otherwise it stops).
-          --prereleases | --no-prereleases   Include prerelease builds or not (default: as set in the app).
+          --prereleases | --no-prereleases   Include pre-release builds or not (default: as set in the app).
           --config <path>                Use another settings file (as the app's --config).
           --version                      Print the version.
           --help, -h                     Print this help.
 
-        Exit codes: 0 done, 1 error, 2 bad arguments, 3 stopped (declined or refused),
-                    4 the server's files are locked (it's probably running: stop it, then try again).
+        Exit codes: 0 done, 1 error, 2 invalid arguments, 3 stopped (declined or refused),
+                    4 the server's files are locked (the server is probably running: stop it, then try again).
 
         The game must be closed to change its mods. Restart a server after changing its mods.
         """;
@@ -110,7 +115,8 @@ public static class Program
 
         try
         {
-            return await new Cli(cfg, configPath, a).RunAsync();
+            using var cli = new Cli(cfg, configPath, a);
+            return await cli.RunAsync();
         }
         catch (CliException ex)
         {
@@ -120,9 +126,7 @@ public static class Program
         }
         catch (Exception ex) when (RemoteFailure.FindRefusal(ex) is { } refusal)
         {
-            Console.Error.WriteLine("The server refused the change; it's probably running. Hosted servers lock their files while the game " +
-                                    "server runs: stop it in your host's panel, wait until it shows as stopped, then try again.");
-            Console.Error.WriteLine($"(The server said: {refusal.Message})");
+            Console.Error.WriteLine(Cli.LockedText(null, refusal.Message));
             FileLog.WriteError("cli", "Server refused", ex);
             return Exit.ServerLocked;
         }
@@ -200,11 +204,38 @@ internal sealed class ConsoleProgress(Action<string> write) : IProgress<string>
     public void Report(string value) => write(value);
 }
 
+/// <summary>
+/// A game or server opened once for the whole command (one connection to a hosted server), with what's installed on
+/// it. After a change only the changed mod folders are read again: over SFTP/FTP a full read costs round trips for
+/// every mod.
+/// </summary>
+internal sealed class Session(InstallConfig config, OpenedInstall opened) : IDisposable
+{
+    public InstallConfig Config { get; } = config;
+    public GameInstall Install => opened.Install;
+    public GameInfo Info { get; } = opened.Install.Detect();
+    public IReadOnlyList<InstalledMod> Installed { get; private set; } = ModScanner.Scan(opened.Install.FileSystem);
+    public bool IsServer => Config.IsRemote || Info.Target != ModTarget.Windows;
+
+    /// <summary>Reads these mods' folders again and updates <see cref="Installed"/>.</summary>
+    public void Rescan(IReadOnlyCollection<string> modRefs)
+    {
+        if (modRefs.Count == 0) return;
+        Installed = Installed.Where(m => !modRefs.Contains(m.ModReference, StringComparer.OrdinalIgnoreCase))
+            .Concat(modRefs.Distinct(StringComparer.OrdinalIgnoreCase).SelectMany(r => ModScanner.ScanMod(Install.FileSystem, r)))
+            .ToList();
+    }
+
+    public void Dispose() => opened.Dispose();
+}
+
 /// <summary>The commands. Everything here is dev builds only: sources' GitHub releases and imported zips.</summary>
-internal sealed class Cli(AppConfig cfg, string configPath, Args a)
+internal sealed class Cli(AppConfig cfg, string configPath, Args a) : IDisposable
 {
     private const int KeepBuildsPerAsset = 2;
+    private DiscoveryResult? _discovery;
     private IReadOnlyList<DiscoveredMod>? _mods;
+    private readonly Dictionary<InstallConfig, Session> _sessions = [];
 
     private string CacheDir => cfg.ResolveCacheDirectory();
     private bool IncludePrereleases => a.Prereleases ?? cfg.IncludePrereleases;
@@ -216,10 +247,17 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
         "install" => await InstallAsync(),
         "remove" => await RemoveAsync(),
         "update" => await UpdateAsync(),
+        "deps" => await DependenciesAsync(),
         "match" => await MatchAsync(),
         "modpack" => await ApplyModpackAsync(),
         _ => throw new CliException($"Unknown command '{a.Command}'.", Exit.Usage),
     };
+
+    public void Dispose()
+    {
+        foreach (var s in _sessions.Values) s.Dispose();
+        _sessions.Clear();
+    }
 
     // ---- output, prompts and logging -------------------------------------------------------------------------
 
@@ -251,6 +289,7 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
 
     // ---- games and servers -------------------------------------------------------------------------------------
 
+    /// <summary>Whether an install is a server, without connecting to hosted ones (for the 'installs' list).</summary>
     private static bool IsServer(InstallConfig c)
     {
         if (c.IsRemote) return true;
@@ -296,29 +335,32 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
         return Exit.Ok;
     }
 
-    /// <summary>A game or server by name or number. With no name: the game last picked in the app (or the server, for a server role).</summary>
+    /// <summary>A game or server by name or number. With no name: the game last selected in the app (or the server, for a server role).</summary>
     private InstallConfig Pick(string? name, bool server = false)
     {
         if (name is null)
         {
             var key = server ? cfg.LastServerInstall : cfg.LastGameInstall;
             return cfg.Installs.FirstOrDefault(c => c.Key == key)
-                   ?? throw new CliException($"Say which {(server ? "server" : "game")} with {(server ? "--server" : "--on")} <name> (see 'installs').", Exit.Usage);
+                   ?? throw new CliException($"Choose a {(server ? "server" : "game")} with {(server ? "--server" : "--on")} <name> (see 'installs').", Exit.Usage);
         }
         if (int.TryParse(name, out var n) && n >= 1 && n <= cfg.Installs.Count) return cfg.Installs[n - 1];
         return cfg.Installs.FirstOrDefault(c => c.Name.Equals(name, StringComparison.OrdinalIgnoreCase))
-               ?? throw new CliException($"No game or server called '{name}'. Known: {string.Join(", ", cfg.Installs.Select(c => $"'{c.Name}'"))}.", Exit.Usage);
+               ?? throw new CliException($"No game or server is named '{name}'. Known: {string.Join(", ", cfg.Installs.Select(c => $"'{c.Name}'"))}.", Exit.Usage);
     }
 
-    private OpenedInstall Open(InstallConfig c) =>
-        InstallFactory.Open(c, SecretProtector.Unprotect,
+    /// <summary>Opens a game or server once per command and reads what's installed on it.</summary>
+    private Session Open(InstallConfig c)
+    {
+        if (_sessions.TryGetValue(c, out var s)) return s;
+        var opened = InstallFactory.Open(c, SecretProtector.Unprotect,
             fingerprint =>
             {
                 Say($"First connection to '{c.Name}'. Server key fingerprint: {fingerprint}");
                 if (a.AcceptNewHostKey) return true;
                 if (a.Yes || Console.IsInputRedirected)
                 {
-                    Say("Not trusted automatically. Compare it with the one your host shows, then run again with --accept-new-host-key (or connect once in the app).");
+                    Say("Not trusted automatically. Compare it with the fingerprint your host shows, then run again with --accept-new-host-key (or connect once in the app).");
                     return false;
                 }
                 return Confirm("Trust this key? It's saved, and a different key later is refused.");
@@ -329,21 +371,33 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
                 cfg.Save(configPath);
                 Say($"Saved the server key for '{c.Name}'.");
             });
+        try
+        {
+            s = new Session(c, opened);
+        }
+        catch
+        {
+            opened.Dispose();
+            throw;
+        }
+        return _sessions[c] = s;
+    }
+
+    /// <summary>The message for a hosted server whose Mods folder can't be changed.</summary>
+    public static string LockedText(string? name, string serverError) =>
+        $"The Mods folder on {(name is null ? "the server" : $"'{name}'")} can't be changed right now; the server is probably running. " +
+        $"Stop it in your host's panel, wait until it shows as stopped, then try again. (The server said: {serverError})";
 
     /// <summary>Hosted servers lock their files while running; stop before changing anything, with the reason.</summary>
-    private static void EnsureWritable(InstallConfig c, OpenedInstall opened)
+    private static void EnsureWritable(Session s)
     {
-        if (!c.IsRemote || ModsFolderAccess.Check(opened.Install.FileSystem) is not { } error) return;
-        throw new CliException(
-            $"The Mods folder on '{c.Name}' can't be changed right now; the server is probably running. Stop it in your host's panel, " +
-            $"wait until it shows as stopped, then try again. (The server said: {error})", Exit.ServerLocked);
+        if (!s.Config.IsRemote || ModsFolderAccess.Check(s.Install.FileSystem) is not { } error) return;
+        throw new CliException(LockedText(s.Config.Name, error), Exit.ServerLocked);
     }
 
-    private (GameInfo Info, IReadOnlyList<InstalledMod> Mods) Read(InstallConfig c)
-    {
-        using var opened = Open(c);
-        return (opened.Install.Detect(), ModScanner.Scan(opened.Install.FileSystem));
-    }
+    private static string RestartNote(Session s) => s.Config.IsRemote
+        ? "Start (or restart) the server from your host's panel so it loads the changes."
+        : "Restart the server so it loads the changes.";
 
     // ---- builds --------------------------------------------------------------------------------------------------
 
@@ -351,16 +405,17 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
     private async Task<IReadOnlyList<DiscoveredMod>> ModsAsync()
     {
         if (_mods is not null) return _mods;
-        if (cfg.Sources.Users.Count + cfg.Sources.Orgs.Count + cfg.Sources.Repos.Count == 0)
-            Say("No mod sources yet; add them in the app (Settings > Mod sources). Only imported zips are known.");
+        bool anySources = cfg.Sources.Users.Count + cfg.Sources.Orgs.Count + cfg.Sources.Repos.Count > 0;
+        if (!anySources)
+            Say("No mod sources yet; add them in the app (Settings > Mod sources). Only imported zips are available.");
         IReadOnlyList<DiscoveredMod> github = [];
-        if (cfg.Sources.Users.Count + cfg.Sources.Orgs.Count + cfg.Sources.Repos.Count > 0)
+        if (anySources)
         {
             Say("Checking GitHub for builds...");
             using var gh = CreateGitHub();
-            var found = await new ModDiscovery(gh).DiscoverAsync(cfg.Sources);
-            foreach (var e in found.Errors) Say("GitHub: " + e);
-            github = found.Mods;
+            _discovery = await new ModDiscovery(gh).DiscoverAsync(cfg.Sources);
+            foreach (var e in _discovery.Errors) Say("GitHub: " + e);
+            github = _discovery.Mods;
         }
         IReadOnlyList<ModBuild> imported;
         try
@@ -377,44 +432,55 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
 
     private GitHubClient CreateGitHub() => new(SecretProtector.Unprotect(cfg.ProtectedReadToken), new FileEtagCache(Path.Combine(CacheDir, "http")));
 
-    /// <summary>A mod's builds for a platform, newest first, following the prerelease setting.</summary>
+    /// <summary>A mod's builds for a platform, newest first, following the pre-release setting.</summary>
     private List<ModBuild> BuildsFor(DiscoveredMod mod, ModTarget target) =>
         mod.Builds.Where(b => b.Version is not null && b.Assets.ContainsKey(target) && (IncludePrereleases || !b.Prerelease)).ToList();
 
     private static bool IsDevBuild(InstalledMod m) =>
         m.Owner == ModOwner.Sdmm && m.Marker?.SourceRepo?.StartsWith(ServerSync.SmrSourcePrefix, StringComparison.OrdinalIgnoreCase) != true;
 
+    /// <summary>Asks before going on when a drive the downloads need (the game's, the cache's) is low on space. False when declined.</summary>
+    private bool CheckDiskSpace(Session s, long downloadBytes)
+    {
+        if (InstallChecks.DiskSpaceWarning([s.Config.IsRemote ? null : s.Config.Path, CacheDir], downloadBytes) is not { } warning) return true;
+        Say(warning);
+        return Confirm("Install anyway?");
+    }
+
     /// <summary>
     /// Downloads (or reuses) the builds, runs the VirusTotal check when it's on, plans with the usual safety checks and
     /// installs. Returns false when stopped (declined, refused or flagged); errors throw.
     /// </summary>
-    private async Task<bool> InstallBuildsAsync(InstallConfig c, IReadOnlyList<ModBuild> builds, bool restartNote = true)
+    /// <param name="follow">Bring the change into the modpack this install follows (not when applying a modpack, which becomes the followed one).</param>
+    private async Task<bool> InstallBuildsAsync(Session s, IReadOnlyList<ModBuild> builds, bool restartNote = true, bool follow = true, bool spaceChecked = false)
     {
-        using var opened = Open(c);
-        var info = opened.Install.Detect();
-        EnsureWritable(c, opened);
+        var target = s.Info.Target;
+        EnsureWritable(s);
+        if (!spaceChecked && !CheckDiskSpace(s, builds.Sum(b => b.LocalZips is null && b.Assets.TryGetValue(target, out var x) ? x.Size : 0)))
+            return false;
         var cache = new PackageCache(Path.Combine(CacheDir, "packages"));
         var requests = new List<InstallRequest>();
         using (var gh = CreateGitHub())
         {
             foreach (var b in builds)
             {
-                if (!b.Assets.TryGetValue(info.Target, out var asset))
-                    throw new CliException($"{b.ModReference} {b.Tag} has no {info.Target} build.");
-                if (b.LocalZips?.TryGetValue(info.Target, out var localZip) == true)
+                if (!b.Assets.TryGetValue(target, out var asset))
+                    throw new CliException($"{b.ModReference} {b.Tag} has no {target} build.");
+                if (b.LocalZips?.TryGetValue(target, out var localZip) == true)
                 {
                     Say($"{b.ModReference}: using imported {asset.Name} {b.Tag}");
                     requests.Add(new InstallRequest(ModPackage.Open(localZip), new PackageSource(null, b.Tag, asset.Name)));
                     continue;
                 }
                 Say($"{b.ModReference}: getting {asset.Name} ({asset.Size / 1048576.0:0.0} MB) from {b.RepoFullName} {b.Tag}");
-                requests.Add(new InstallRequest(await cache.GetAsync(gh, b, info.Target), new PackageSource(b.RepoFullName, b.Tag, asset.Name)));
+                requests.Add(new InstallRequest(await cache.GetAsync(gh, b, target), new PackageSource(b.RepoFullName, b.Tag, asset.Name)));
             }
         }
         if (!await VirusTotalAsync(requests)) return false;
 
-        var smm = c.IsRemote ? null : SmmState.Load(cfg.SmmDirectory);
-        var plan = new InstallPlanner().Plan(opened.Install, requests, smm);
+        var smm = s.Config.IsRemote ? null : SmmState.Load(cfg.SmmDirectory);
+        // A hosted server's mods were just read; planning from that list saves reading every mod again.
+        var plan = new InstallPlanner().Plan(s.Install, requests, smm, s.Config.IsRemote ? s.Installed : null);
         foreach (var w in plan.Issues.Where(i => i.Level == IssueLevel.Warning)) Say("Note: " + w.Message);
         if (plan.IsBlocked)
         {
@@ -429,43 +495,62 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
             foreach (var i in plan.NeedingConfirmation) confirmed.Add(i.Code);
         }
         var installer = new Installer(line => Say("  " + line));
-        installer.CleanupStaging(opened.Install);
-        var result = installer.Execute(plan, confirmed);
+        InstallResult result;
+        try
+        {
+            // Leftovers from an install that was interrupted (crash, power loss); otherwise they'd stay forever.
+            installer.CleanupStaging(s.Install);
+            result = installer.Execute(plan, confirmed);
+        }
+        catch (Exception ex) when (s.Config.IsRemote && ModsFolderAccess.Check(s.Install.FileSystem) is { } lockError)
+        {
+            // The server locked the folder mid-install (it was started, say); the installer has rolled back.
+            FileLog.WriteError("cli", "Locked during install", ex);
+            throw new CliException(LockedText(s.Config.Name, lockError), Exit.ServerLocked);
+        }
         Say($"Done: installed {result.Installed.Count}, already up to date {result.Skipped.Count}.");
-        FollowModpack(c, requests.Select(r => r.Package.ModReference).ToList(), []);
-        cache.Prune(KeepBuildsPerAsset);
-        if (restartNote && IsServer(c) && result.Installed.Count > 0) Say(RestartNote(c));
+        var changed = requests.Select(r => r.Package.ModReference).ToList();
+        s.Rescan(changed);
+        if (follow) FollowModpack(s, changed, []);
+        var freed = cache.Prune(KeepBuildsPerAsset);
+        if (freed > 0) Say($"Download cache: removed older builds ({freed / 1048576.0:0.0} MB freed; they can be downloaded again).");
+        if (restartNote && s.IsServer && result.Installed.Count > 0) Say(RestartNote(s));
         return true;
+    }
+
+    /// <summary>Removes mods (SDMM's own; the installer refuses others) and records the change.</summary>
+    private void Uninstall(Session s, IReadOnlyList<string> modRefs, bool follow = true)
+    {
+        if (modRefs.Count == 0) return;
+        EnsureWritable(s);
+        var installer = new Installer(line => Say("  " + line));
+        foreach (var r in modRefs) installer.Uninstall(s.Install, r);
+        s.Rescan(modRefs);
+        if (follow) FollowModpack(s, modRefs, modRefs);
     }
 
     /// <summary>
     /// Like the app: the modpack this game or server follows (if any) takes in the mods this command installed or
     /// removed, so the app doesn't report them as changes made elsewhere.
     /// </summary>
-    private void FollowModpack(InstallConfig c, IReadOnlyCollection<string> changed, IReadOnlyCollection<string> removed)
+    private void FollowModpack(Session s, IReadOnlyCollection<string> changed, IReadOnlyCollection<string> removed)
     {
-        if (changed.Count == 0 || c.ActiveModpack is not { } name ||
+        if (changed.Count == 0 || s.Config.ActiveModpack is not { } name ||
             cfg.Modpacks.FirstOrDefault(p => p.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is not { } pack)
             return;
-        var (_, installed) = Read(c);
-        if (!ModpackIO.Follow(pack, installed, IsServer(c), ServerSync.SmrSourcePrefix, changed, removed, DateTimeOffset.UtcNow)) return;
+        if (!ModpackIO.Follow(pack, s.Installed, s.IsServer, ServerSync.SmrSourcePrefix, changed, removed, DateTimeOffset.UtcNow)) return;
         cfg.Save(configPath);
-        Say($"Updated the modpack '{pack.Name}' that '{c.Name}' follows.");
+        Say($"Updated the modpack '{pack.Name}' that '{s.Config.Name}' follows.");
     }
-
-    private static string RestartNote(InstallConfig c) => c.IsRemote
-        ? "Start (or restart) the server from your host's panel so it loads the change."
-        : "Restart the server so it loads the change.";
 
     /// <summary>The app's optional VirusTotal check (Settings > Security), for the files about to be installed.</summary>
     private async Task<bool> VirusTotalAsync(IReadOnlyList<InstallRequest> requests)
     {
         if (!cfg.VirusTotalEnabled || SecretProtector.Unprotect(cfg.ProtectedVirusTotalKey) is not { } key) return true;
-        var toCheck = requests;
-        if (toCheck.Count == 0) return true;
+        if (requests.Count == 0) return true;
         using var vt = new VirusTotalClient(key);
         var check = new VirusTotalCheck(vt, Path.Combine(CacheDir, "virustotal-checked.json"));
-        var files = toCheck.Select(r => new VtFile($"{r.Package.ModReference} {r.Package.Descriptor.EffectiveVersion}", r.Package.ZipPath, r.Package.Sha256)).ToList();
+        var files = requests.Select(r => new VtFile($"{r.Package.ModReference} {r.Package.Descriptor.EffectiveVersion}", r.Package.ZipPath, r.Package.Sha256)).ToList();
         var results = await check.CheckAsync(files, cfg.VirusTotalUpload, new ConsoleProgress(s => Say(s)));
         foreach (var r in results.Where(r => r.Outcome != VtOutcome.AlreadyChecked))
             Say(r.Outcome switch
@@ -490,30 +575,31 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
 
     private async Task<int> ListModsAsync()
     {
-        var c = Pick(a.On);
-        var (info, installed) = Read(c);
+        var s = Open(Pick(a.On));
         var mods = await ModsAsync();
-        var byRef = installed.GroupBy(m => m.ModReference, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
+        var byRef = s.Installed.GroupBy(m => m.ModReference, StringComparer.OrdinalIgnoreCase).ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
         var rows = new List<string[]>();
         foreach (var mod in mods.OrderBy(m => m.ModReference, StringComparer.OrdinalIgnoreCase))
         {
-            var newest = BuildsFor(mod, info.Target).FirstOrDefault();
+            var newest = BuildsFor(mod, s.Info.Target).FirstOrDefault();
             if (newest is null) continue;
             byRef.TryGetValue(mod.ModReference, out var inst);
             rows.Add([mod.ModReference, inst?.Descriptor?.EffectiveVersion.ToString() ?? "-", newest.Tag, StatusOf(inst, newest),
                       newest.IsImported ? "imported zip" : newest.RepoFullName]);
         }
         // Dev builds installed here whose mod isn't in the sources any more.
-        foreach (var inst in installed.Where(m => IsDevBuild(m) && !rows.Any(r => r[0].Equals(m.ModReference, StringComparison.OrdinalIgnoreCase))))
+        foreach (var inst in s.Installed.Where(m => IsDevBuild(m) && !rows.Any(r => r[0].Equals(m.ModReference, StringComparison.OrdinalIgnoreCase))))
             rows.Add([inst.ModReference, inst.Descriptor?.EffectiveVersion.ToString() ?? "?", "-", "Not in your sources", inst.Marker?.SourceRepo ?? (inst.Marker?.AdoptedFrom is null ? "imported zip" : "-")]);
-        Say($"{c.Name} ({info.Target}, {installed.Count} mods installed in total):");
+        Say($"{s.Config.Name} ({s.Info.Target}, {s.Installed.Count} mods installed in total):");
         if (rows.Count == 0) Say("No dev mods from your sources for this platform.");
         else Table(["Mod", "Installed", "Newest", "Status", "Source"], rows);
 
-        var problems = ModHealth.Check(installed, info.Changelist, c.IsRemote ? null : SmmState.Load(cfg.SmmDirectory), c.IsRemote ? null : c.Path);
+        var problems = ModHealth.Check(s.Installed, s.Info.Changelist, s.Config.IsRemote ? null : SmmState.Load(cfg.SmmDirectory), s.Config.IsRemote ? null : s.Config.Path);
         var listed = rows.Select(r => r[0]).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (var (modRef, list) in problems.Where(p => listed.Contains(p.Key)))
             foreach (var p in list) Say($"Problem: {p.Message}");
+        if (DependencyFixer.FindUnmet(s.Installed).Count > 0)
+            Say($"Some dependencies are missing or outdated; '{Program.ExeName} deps' installs the ones your sources have.");
         return Exit.Ok;
     }
 
@@ -521,8 +607,8 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
     {
         null => "Not installed",
         { Owner: ModOwner.Smm } => "Installed by SMM",
-        { Owner: ModOwner.Unmanaged } => "Installed by hand or the host",
-        { Descriptor: null } => "Broken copy",
+        { Owner: ModOwner.Unmanaged } => "Installed by hand or by the host",
+        { Descriptor: null } => "Damaged copy",
         _ when newest.Version! > inst.Descriptor!.EffectiveVersion => "Update available",
         _ when newest.Version == inst.Descriptor!.EffectiveVersion => "Up to date",
         _ => "Other version",
@@ -531,85 +617,109 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
     private async Task<int> InstallAsync()
     {
         if (a.Positional.Count is 0 or > 2) throw new CliException("Usage: install <mod> [<version>]", Exit.Usage);
-        var c = Pick(a.On);
-        var (info, _) = Read(c);
+        var s = Open(Pick(a.On));
+        var target = s.Info.Target;
         var mod = (await ModsAsync()).FirstOrDefault(m => m.ModReference.Equals(a.Positional[0], StringComparison.OrdinalIgnoreCase))
                   ?? throw new CliException($"'{a.Positional[0]}' isn't among your sources' mods or imported zips. Run 'mods' to see them.", Exit.Usage);
-        var builds = BuildsFor(mod, info.Target);
+        var builds = BuildsFor(mod, target);
         ModBuild? build;
         if (a.Positional.Count == 2)
         {
             var wanted = a.Positional[1].TrimStart('v', 'V');
-            build = mod.Builds.FirstOrDefault(b => b.Assets.ContainsKey(info.Target) &&
+            build = mod.Builds.FirstOrDefault(b => b.Assets.ContainsKey(target) &&
                                                    (b.Tag.TrimStart('v', 'V').Equals(wanted, StringComparison.OrdinalIgnoreCase) ||
                                                     (SemVersion.TryParse(wanted, out var v) && b.Version == v)))
-                    ?? throw new CliException($"{mod.ModReference} has no {info.Target} build '{a.Positional[1]}'. Builds: {string.Join(", ", builds.Select(b => b.Tag))}", Exit.Usage);
+                    ?? throw new CliException($"{mod.ModReference} has no {target} build '{a.Positional[1]}'. Builds: {string.Join(", ", builds.Select(b => b.Tag))}", Exit.Usage);
         }
-        else build = builds.FirstOrDefault() ?? throw new CliException($"{mod.ModReference} has no {info.Target} build.", Exit.Stopped);
+        else build = builds.FirstOrDefault() ?? throw new CliException($"{mod.ModReference} has no {target} build.", Exit.Stopped);
 
-        if (IsServer(c) && !Confirm($"Install {build.ModReference} {build.Tag} on the server '{c.Name}'? Everyone joining must then have exactly this version."))
-            return Exit.Stopped;
-        return await InstallBuildsAsync(c, [build]) ? Exit.Ok : Exit.Stopped;
+        // As in the app, no "are you sure" for a server: the command is the decision. Real problems still ask.
+        return await InstallBuildsAsync(s, [build]) ? Exit.Ok : Exit.Stopped;
     }
 
-    private async Task<int> RemoveAsync()
+    private Task<int> RemoveAsync()
     {
         if (a.Positional.Count != 1) throw new CliException("Usage: remove <mod>", Exit.Usage);
-        var c = Pick(a.On);
-        using var opened = Open(c);
-        var installed = ModScanner.Scan(opened.Install.FileSystem);
-        var mod = installed.FirstOrDefault(m => m.ModReference.Equals(a.Positional[0], StringComparison.OrdinalIgnoreCase))
-                  ?? throw new CliException($"{a.Positional[0]} isn't installed on '{c.Name}'.", Exit.Stopped);
+        var s = Open(Pick(a.On));
+        var mod = s.Installed.FirstOrDefault(m => m.ModReference.Equals(a.Positional[0], StringComparison.OrdinalIgnoreCase))
+                  ?? throw new CliException($"{a.Positional[0]} isn't installed on '{s.Config.Name}'.", Exit.Stopped);
         if (mod.Owner != ModOwner.Sdmm)
-            throw new CliException($"{mod.ModReference} wasn't installed by SDMM ({(mod.Owner == ModOwner.Smm ? "SMM manages it" : "it was installed by hand or by the host")}), so it's left alone.", Exit.Stopped);
-        var dependents = installed.Where(m => m.Descriptor is not null && !m.ModReference.Equals(mod.ModReference, StringComparison.OrdinalIgnoreCase) &&
-                                              m.Descriptor.Plugins.Any(d => !d.Optional && d.Enabled && d.Name.Equals(mod.ModReference, StringComparison.OrdinalIgnoreCase)))
-            .Select(m => m.ModReference).ToList();
-        if (dependents.Count > 0) Say($"Warning: {string.Join(", ", dependents)} need{(dependents.Count == 1 ? "s" : "")} {mod.ModReference}; the game won't load {(dependents.Count == 1 ? "it" : "them")} without it.");
-        if (!Confirm($"Remove {mod.ModReference} {mod.Descriptor?.EffectiveVersion} from '{c.Name}'? The build stays in the download cache.")) return Exit.Stopped;
-        EnsureWritable(c, opened);
-        new Installer(line => Say("  " + line)).Uninstall(opened.Install, mod.ModReference);
+            throw new CliException($"{mod.ModReference} wasn't installed by {Product.Short} ({(mod.Owner == ModOwner.Smm ? "SMM manages it" : "it was installed by hand or by the host")}), so it's left alone.", Exit.Stopped);
+        if (InstallChecks.DependentsWarning(s.Installed, [mod.ModReference]) is { } deps) Say(deps);
+        if (!Confirm($"Remove {mod.ModReference} {mod.Descriptor?.EffectiveVersion} from '{s.Config.Name}'? The build stays in the download cache."))
+            return Task.FromResult(Exit.Stopped);
+        Uninstall(s, [mod.ModReference]);
         Say($"Removed {mod.ModReference}.");
-        FollowModpack(c, [mod.ModReference], [mod.ModReference]);
-        if (IsServer(c)) Say(RestartNote(c));
-        return Exit.Ok;
+        if (s.IsServer) Say(RestartNote(s));
+        return Task.FromResult(Exit.Ok);
     }
 
     private async Task<int> UpdateAsync()
     {
-        var c = Pick(a.On);
-        var (info, installed) = Read(c);
+        var s = Open(Pick(a.On));
         var mods = (await ModsAsync()).ToDictionary(m => m.ModReference, StringComparer.OrdinalIgnoreCase);
         var updates = new List<(InstalledMod Have, ModBuild Newest)>();
-        foreach (var inst in installed.Where(m => IsDevBuild(m) && m.Descriptor is not null))
-            if (mods.TryGetValue(inst.ModReference, out var mod) && BuildsFor(mod, info.Target).FirstOrDefault() is { } newest &&
+        foreach (var inst in s.Installed.Where(m => IsDevBuild(m) && m.Descriptor is not null))
+            if (mods.TryGetValue(inst.ModReference, out var mod) && BuildsFor(mod, s.Info.Target).FirstOrDefault() is { } newest &&
                 newest.Version! > inst.Descriptor!.EffectiveVersion)
                 updates.Add((inst, newest));
         if (updates.Count == 0)
         {
-            Say($"Every dev build on '{c.Name}' is up to date.");
+            Say($"Every dev build on '{s.Config.Name}' is up to date.");
             return Exit.Ok;
         }
         foreach (var (have, newest) in updates) Say($"  {have.ModReference}: {have.Descriptor!.EffectiveVersion} -> {newest.Tag}");
-        if (!Confirm($"Update {updates.Count} dev build{(updates.Count == 1 ? "" : "s")} on '{c.Name}'?")) return Exit.Stopped;
-        return await InstallBuildsAsync(c, updates.Select(u => u.Newest).ToList()) ? Exit.Ok : Exit.Stopped;
+        if (!Confirm($"Update {updates.Count} dev build{(updates.Count == 1 ? "" : "s")} on '{s.Config.Name}'?")) return Exit.Stopped;
+        return await InstallBuildsAsync(s, updates.Select(u => u.Newest).ToList()) ? Exit.Ok : Exit.Stopped;
+    }
+
+    /// <summary>
+    /// Installs the dependencies that are missing or too old, for one mod or for every installed mod, from your sources
+    /// and imported zips; the rest are listed with why. Shows the whole plan first.
+    /// </summary>
+    private async Task<int> DependenciesAsync()
+    {
+        if (a.Positional.Count > 1) throw new CliException("Usage: deps [<mod>]", Exit.Usage);
+        var s = Open(Pick(a.On));
+        if (a.Positional.Count == 1 && !s.Installed.Any(m => m.ModReference.Equals(a.Positional[0], StringComparison.OrdinalIgnoreCase)))
+            throw new CliException($"{a.Positional[0]} isn't installed on '{s.Config.Name}'.", Exit.Stopped);
+        var needs = DependencyFixer.FindUnmet(s.Installed, a.Positional.Count == 1 ? [a.Positional[0]] : null);
+        if (needs.Count == 0)
+        {
+            Say("No dependencies are missing or outdated.");
+            return Exit.Ok;
+        }
+        var fixes = DependencyFixer.Plan(needs, await ModsAsync(), s.Info.Target, IncludePrereleases);
+        var fixable = fixes.Where(f => f.Build is not null).ToList();
+        var cant = fixes.Where(f => !f.CanFix).ToList();
+        foreach (var f in fixable)
+            Say($"  install {f.Need.ModReference} {f.Build!.Tag} from {(f.Build.IsImported ? "an imported zip" : f.Build.RepoFullName)}");
+        foreach (var f in cant) Say($"  can't install {f.Need.Describe()}: {f.WhyNot}");
+        if (fixable.Count == 0) return Exit.Stopped;
+        if (!Confirm($"Install {fixable.Count} dependenc{(fixable.Count == 1 ? "y" : "ies")} into '{s.Config.Name}'?")) return Exit.Stopped;
+        if (!await InstallBuildsAsync(s, fixable.Select(f => f.Build!).ToList())) return Exit.Stopped;
+        var still = DependencyFixer.FindUnmet(s.Installed, a.Positional.Count == 1 ? [a.Positional[0]] : null);
+        if (still.Count > 0)
+            Say($"Still missing or outdated: {string.Join(", ", still.Select(n => n.Describe()))}. A dependency's own dependencies show up once it's installed; run 'deps' again.");
+        return cant.Count > 0 || still.Count > 0 ? Exit.Stopped : Exit.Ok;
     }
 
     private async Task<int> MatchAsync()
     {
-        var game = Pick(a.Game);
-        var server = Pick(a.Server, server: true);
-        if (game == server) throw new CliException("--game and --server are the same install.", Exit.Usage);
+        var gameConfig = Pick(a.Game);
+        var serverConfig = Pick(a.Server, server: true);
+        if (gameConfig == serverConfig) throw new CliException("--game and --server are the same install.", Exit.Usage);
         bool changeServer = a.Change == "server";
         var direction = changeServer ? SyncDirection.ServerMatchesGame : SyncDirection.GameMatchesServer;
-        var (serverInfo, serverMods) = Read(server);
-        var (gameInfo, gameMods) = Read(game);
-        var items = ServerSync.Compare(serverMods, gameMods, new DiscoveryResult(await ModsAsync(), [], []),
-            changeServer ? serverInfo.Target : gameInfo.Target, direction);
+        var server = Open(serverConfig);
+        var game = Open(gameConfig);
         var target = changeServer ? server : game;
         var other = changeServer ? game : server;
+        var mods = new DiscoveryResult(await ModsAsync(), [], []);
+        IReadOnlyList<SyncItem> Compare() => ServerSync.Compare(server.Installed, game.Installed, mods, target.Info.Target, direction);
+        var items = Compare();
 
-        Say($"Comparing '{game.Name}' (game) with '{server.Name}' (server); changing {(changeServer ? "the server" : "the game")}:");
+        Say($"Comparing '{game.Config.Name}' (game) with '{server.Config.Name}' (server); changing {(changeServer ? "the server" : "the game")}:");
         Table(["Mod", "Server", "Game", "Status", "Details"], items
             .OrderBy(i => i.Status is SyncStatus.Install or SyncStatus.Remove ? 0 : i.Status == SyncStatus.InSync ? 2 : 1)
             .ThenBy(i => i.ModReference, StringComparer.OrdinalIgnoreCase)
@@ -620,26 +730,22 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
         int byHand = items.Count(i => i.Status is SyncStatus.BuildNotFound or SyncStatus.ManagedElsewhere or SyncStatus.FromSmr);
         if (installs.Count + removes.Count == 0)
         {
-            Say(byHand == 0 ? "They match; SML should let you join." : $"Nothing SDMM can change; {byHand} line(s) need fixing by hand (see Details).");
+            Say(byHand == 0 ? "They match; SML should let you join." : $"Nothing {Product.Short} can change; {byHand} line(s) need fixing by hand (see Details).");
             return byHand == 0 ? Exit.Ok : Exit.Stopped;
         }
         var plan = new List<string>();
         if (installs.Count > 0) plan.Add("install " + string.Join(", ", installs.Select(b => $"{b.ModReference} {b.Tag}")));
         if (removes.Count > 0) plan.Add("remove " + string.Join(", ", removes));
-        if (!Confirm($"Change '{target.Name}' to match '{other.Name}': {string.Join("; ", plan)}?")) return Exit.Stopped;
+        if (InstallChecks.DependentsWarning(target.Installed, removes) is { } deps) Say(deps);
+        if (!Confirm($"Change '{target.Config.Name}' to match '{other.Config.Name}': {string.Join("; ", plan)}?")) return Exit.Stopped;
 
         if (installs.Count > 0 && !await InstallBuildsAsync(target, installs, restartNote: false)) return Exit.Stopped;
-        if (removes.Count > 0)
-        {
-            using var opened = Open(target);
-            EnsureWritable(target, opened);
-            var installer = new Installer(line => Say("  " + line));
-            foreach (var r in removes) installer.Uninstall(opened.Install, r);
-            FollowModpack(target, removes, removes);
-        }
-        Say($"Finished: {installs.Count} installed, {removes.Count} removed." + (byHand > 0 ? $" {byHand} line(s) still need fixing by hand." : ""));
-        if (IsServer(target)) Say(RestartNote(target));
-        return byHand > 0 ? Exit.Stopped : Exit.Ok;
+        Uninstall(target, removes);
+        int left = Compare().Count(i => i.Status is SyncStatus.Install or SyncStatus.Remove or SyncStatus.BuildNotFound or SyncStatus.ManagedElsewhere or SyncStatus.FromSmr);
+        Say($"Finished: {installs.Count} installed, {removes.Count} removed. " +
+            (left == 0 ? "Everything that could be matched now matches." : $"{left} line(s) still differ."));
+        if (target.IsServer) Say(RestartNote(target));
+        return left > 0 ? Exit.Stopped : Exit.Ok;
     }
 
     private static string StatusText(SyncStatus s) => s switch
@@ -654,6 +760,10 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
         _ => "Managed elsewhere",
     };
 
+    /// <summary>
+    /// Applies a modpack. As in the app, mods that can't be found are left out and listed, and the rest is applied;
+    /// with --newest a saved modpack is updated to the newer versions it installed.
+    /// </summary>
     private async Task<int> ApplyModpackAsync()
     {
         if (a.Positional.Count != 1) throw new CliException("Usage: modpack <name or .modpack.json file>", Exit.Usage);
@@ -661,63 +771,87 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a)
         Modpack pack = File.Exists(arg)
             ? ModpackIO.Import(File.ReadAllText(arg), DateTimeOffset.Now)
             : cfg.Modpacks.FirstOrDefault(p => p.Name.Equals(arg, StringComparison.OrdinalIgnoreCase))
-              ?? throw new CliException($"No modpack called '{arg}' (saved: {string.Join(", ", cfg.Modpacks.Select(p => $"'{p.Name}'"))}), and no such file.", Exit.Usage);
-        var c = Pick(a.On);
-        var (info, installed) = Read(c);
+              ?? throw new CliException($"No modpack is named '{arg}' (saved: {string.Join(", ", cfg.Modpacks.Select(p => $"'{p.Name}'"))}), and there's no such file.", Exit.Usage);
+        bool saved = cfg.Modpacks.Contains(pack);
+        var s = Open(Pick(a.On));
+        var target = s.Info.Target;
+        var installed = s.Installed;
+
+        var wanted = pack.Mods.Where(m => m.Enabled && m.AppliesTo(s.IsServer)).ToList();
         var all = (await ModsAsync()).ToDictionary(m => m.ModReference, StringComparer.OrdinalIgnoreCase);
         IReadOnlyList<ModBuild> Candidates(ModpackMod m) =>
-            ModpackVersions.Candidates(all.TryGetValue(m.ModReference, out var dm) ? dm : null, m, info.Target);
-        // --newest: newer builds than the saved versions, following the prerelease setting (SMR mods are SMM's).
+            ModpackVersions.Candidates(all.TryGetValue(m.ModReference, out var dm) ? dm : null, m, target);
+        // --newest: newer builds than the saved versions, following the pre-release setting (SMR mods are SMM's).
         var targets = new Dictionary<string, SemVersion>(StringComparer.OrdinalIgnoreCase);
         if (a.Newest)
-            foreach (var m in pack.Mods.Where(m => m.Enabled && m.Source != ModpackSource.Smr && m.AppliesTo(IsServer(c))))
+            foreach (var m in wanted.Where(m => m.Source != ModpackSource.Smr))
                 if (ModpackVersions.Newer(Candidates(m), m, IncludePrereleases) is { } newer)
                 {
                     targets[m.ModReference] = newer.Newest;
                     Say($"Newer: {m.ModReference} {newer.Saved} -> {newer.Newest}");
                 }
-        var changes = ModpackPlanner.Plan(pack, installed, IsServer(c), a.RemoveOthers, targets);
+        var changes = ModpackPlanner.Plan(pack, installed, s.IsServer, a.RemoveOthers, targets);
         var skipped = changes.Skipped.Select(x => $"{x.Mod} ({x.Why})").ToList();
-        skipped.AddRange(changes.Install.Where(m => m.Source == ModpackSource.Smr).Select(m => $"{m.ModReference} (install it with SMM)"));
+        skipped.AddRange(changes.Install.Where(m => m.Source == ModpackSource.Smr).Select(m => $"{m.ModReference} (comes from SMR; install it with SMM)"));
         var builds = new List<ModBuild>();
-        var problems = new List<string>();
+        var notFound = new List<string>();
+        var missingRepos = new SortedSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var m in changes.Install.Where(m => m.Source != ModpackSource.Smr))
         {
             var version = targets.TryGetValue(m.ModReference, out var t) ? t : ModpackVersions.Saved(m);
             var build = ModpackVersions.Pick(Candidates(m), m, version, IncludePrereleases);
-            if (build is null) problems.Add($"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {info.Target} build in your sources or imported zips." +
-                                            (m.Source == ModpackSource.GitHub && !all.ContainsKey(m.ModReference) ? $" Add {m.Repo} to your sources in the app." : ""));
-            else builds.Add(build);
+            if (build is not null) builds.Add(build);
+            else
+            {
+                notFound.Add(ModpackVersions.NotFoundReason(m, target, _discovery?.ScannedRepos ?? [], cfg.Sources));
+                if (m.Source == ModpackSource.GitHub && m.Repo is { Length: > 0 } repo && !cfg.Sources.Covers(repo)) missingRepos.Add(repo);
+            }
         }
-        foreach (var p in problems) Say("Problem: " + p);
-        if (problems.Count > 0) return Exit.Stopped;
-        foreach (var s in skipped) Say("Skipped: " + s);
-        if (builds.Count + changes.Remove.Count == 0)
+        var remove = changes.Remove;
+
+        void SaveNewerVersions(IEnumerable<string> nowAtTarget)
         {
-            Say($"'{c.Name}' already matches '{pack.Name}'.");
-            return Exit.Ok;
+            if (!saved) return;
+            var updated = ModpackVersions.SaveNewerVersions(pack, targets, nowAtTarget);
+            if (updated.Count == 0) return;
+            cfg.Save(configPath);
+            Say($"The modpack '{pack.Name}' now saves the newer versions of {string.Join(", ", updated)}.");
         }
-        foreach (var b in builds) Say($"  install {b.ModReference} {b.Tag}");
-        foreach (var r in changes.Remove) Say($"  remove {r}");
-        if (!Confirm($"Apply '{pack.Name}' to '{c.Name}'?")) return Exit.Stopped;
-        if (builds.Count > 0 && !await InstallBuildsAsync(c, builds, restartNote: false)) return Exit.Stopped;
-        if (changes.Remove.Count > 0)
+
+        foreach (var n in notFound) Say("Can't be installed, left out: " + n);
+        if (missingRepos.Count > 0) Say($"To install those, add {string.Join(", ", missingRepos)} to your sources in the app (Settings > Mod sources).");
+        foreach (var x in skipped) Say("Skipped: " + x);
+        if (changes.KeptForeign.Count > 0)
+            Say($"Left alone (not in the modpack, but installed by SMM, the host or by hand): {string.Join(", ", changes.KeptForeign)}");
+        if (builds.Count + remove.Count == 0)
         {
-            using var opened = Open(c);
-            EnsureWritable(c, opened);
-            var installer = new Installer(line => Say("  " + line));
-            foreach (var r in changes.Remove) installer.Uninstall(opened.Install, r);
+            SaveNewerVersions(changes.Unchanged);
+            Say(notFound.Count > 0 ? $"Nothing else to change on '{s.Config.Name}'." : $"'{s.Config.Name}' already matches '{pack.Name}'.");
+            return notFound.Count > 0 ? Exit.Stopped : Exit.Ok;
         }
-        Say($"Applied '{pack.Name}': {builds.Count} installed or changed, {changes.Remove.Count} removed, {skipped.Count} skipped.");
-        if (cfg.Modpacks.Contains(pack) && c.ActiveModpack != pack.Name)
+        string Current(string modRef) => installed.FirstOrDefault(i => i.ModReference.Equals(modRef, StringComparison.OrdinalIgnoreCase))?.Descriptor?.EffectiveVersion is { } v ? $" (replaces {v})" : "";
+        foreach (var b in builds) Say($"  install {b.ModReference} {b.Tag} from {(b.IsImported ? "an imported zip" : b.RepoFullName)}{Current(b.ModReference)}");
+        foreach (var r in remove) Say($"  remove {r} (not in the modpack)");
+        if (InstallChecks.DependentsWarning(installed, remove) is { } deps) Say(deps);
+        if (notFound.Count > 0) Say("Mods that need the ones left out won't load until those are installed.");
+        if (!CheckDiskSpace(s, builds.Sum(b => b.LocalZips is null ? b.Assets[target].Size : 0))) return Exit.Stopped;
+        if (!Confirm($"Apply '{pack.Name}' to '{s.Config.Name}'?")) return Exit.Stopped;
+
+        // A saved modpack becomes the one this install follows, so these changes aren't recorded in the one it followed before.
+        if (builds.Count > 0 && !await InstallBuildsAsync(s, builds, restartNote: false, follow: !saved, spaceChecked: true)) return Exit.Stopped;
+        Uninstall(s, remove, follow: !saved);
+        Say($"Applied '{pack.Name}': {builds.Count} installed or changed, {remove.Count} removed, {skipped.Count + notFound.Count} skipped.");
+        if (saved && s.Config.ActiveModpack != pack.Name)
         {
             // As in the app: a saved modpack that was applied is the one this game or server follows from now on.
-            c.ActiveModpack = pack.Name;
+            s.Config.ActiveModpack = pack.Name;
             cfg.Save(configPath);
-            Say($"'{c.Name}' now follows the modpack '{pack.Name}'.");
+            Say($"'{s.Config.Name}' now follows the modpack '{pack.Name}'.");
         }
-        if (IsServer(c)) Say(RestartNote(c));
-        return Exit.Ok;
+        // Updated to newer versions: the modpack keeps them, as it would for any update made while it's followed.
+        SaveNewerVersions(changes.Unchanged.Concat(builds.Select(b => b.ModReference)));
+        if (s.IsServer) Say(RestartNote(s));
+        return notFound.Count > 0 ? Exit.Stopped : Exit.Ok;
     }
 
     // ---- tables ----------------------------------------------------------------------------------------------------

@@ -65,6 +65,43 @@ public class ModpackVersionsTests
         // Only pre-releases: still installable (like a dependency would be).
         Assert.Equal("1.1.0-dev.1", ModpackVersions.Pick([B("1.1.0-dev.1", pre: true)], Entry(null), null, false)!.Version!.ToString());
     }
+
+    [Fact]
+    public void NotFoundSaysWhyTheBuildIsMissing()
+    {
+        var sources = new SourceConfig { Users = ["me"], Repos = ["friend/Other"] };
+        // In the sources and read, but no such release.
+        Assert.Equal("M 1.5.0: no Windows build in me/M's releases", ModpackVersions.NotFoundReason(Entry("1.5.0"), ModTarget.Windows, ["me/M"], sources));
+        // In the sources (through the user) but not read: private, or the token can't see it.
+        Assert.Contains("couldn't be read", ModpackVersions.NotFoundReason(Entry("1.0.0"), ModTarget.Windows, [], sources));
+        // Not in the sources at all.
+        var stranger = new ModpackMod { ModReference = "M", Version = "1.0.0", Source = ModpackSource.GitHub, Repo = "stranger/M" };
+        Assert.Equal("M: from stranger/M, which isn't in your sources", ModpackVersions.NotFoundReason(stranger, ModTarget.Windows, [], sources));
+        var zip = new ModpackMod { ModReference = "M", Version = "1.0.0", Source = ModpackSource.Imported };
+        Assert.Equal("M 1.0.0: no LinuxServer build among your imported zips", ModpackVersions.NotFoundReason(zip, ModTarget.LinuxServer, [], sources));
+    }
+
+    [Fact]
+    public void SourcesCoverListedReposAndTheirOwners()
+    {
+        var sources = new SourceConfig { Users = ["me"], Orgs = ["team"], Repos = ["friend/Other"] };
+        Assert.True(sources.Covers("ME/anything"));
+        Assert.True(sources.Covers("team/x"));
+        Assert.True(sources.Covers("friend/other"));
+        Assert.False(sources.Covers("friend/Else"));
+    }
+
+    [Fact]
+    public void SaveNewerVersionsOnlyForModsNowAtThem()
+    {
+        var pack = new Modpack { Name = "P", Mods = [Entry("1.0.0"), new() { ModReference = "N", Version = "2.0.0", Source = ModpackSource.GitHub, Repo = "me/N" }] };
+        var targets = new Dictionary<string, SemVersion>(StringComparer.OrdinalIgnoreCase) { ["M"] = SemVersion.Parse("1.2.0"), ["N"] = SemVersion.Parse("2.1.0") };
+
+        // N's install failed (not in the list), so only M is saved at its newer version.
+        Assert.Equal(["M"], ModpackVersions.SaveNewerVersions(pack, targets, ["m", "Other"]));
+        Assert.Equal(["1.2.0", "2.0.0"], pack.Mods.Select(m => m.Version));
+        Assert.Empty(ModpackVersions.SaveNewerVersions(pack, targets, ["M"])); // already saved
+    }
 }
 
 public class GameBranchTests

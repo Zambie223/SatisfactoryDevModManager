@@ -54,4 +54,30 @@ public static class ModpackVersions
         var newest = Newest(candidates, m, includePrereleases || saved.IsPreRelease, preReleaseIfNothingElse: false);
         return newest?.Version is { } v && v > saved ? new ModpackNewerVersion(m.ModReference, saved, v) : null;
     }
+
+    /// <summary>
+    /// Why no build was found for a GitHub or imported-zip pack entry: no matching imported zip, a repo that isn't in
+    /// the sources or couldn't be read (<paramref name="scannedRepos"/> are the ones read), or no fitting release.
+    /// </summary>
+    public static string NotFoundReason(ModpackMod m, ModTarget target, IEnumerable<string> scannedRepos, SourceConfig sources)
+    {
+        if (m.Source == ModpackSource.Imported)
+            return $"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {target} build among your imported zips";
+        if (m.Repo is { } repo && !scannedRepos.Contains(repo, StringComparer.OrdinalIgnoreCase))
+            return $"{m.ModReference}: from {repo}, which " +
+                   (sources.Covers(repo) ? "couldn't be read (a private repo needs a token that can see it)" : "isn't in your sources");
+        return $"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {target} build in {m.Repo}'s releases";
+    }
+
+    /// <summary>
+    /// After updating a pack's mods to newer versions: saves those versions in the pack for the mods now at them.
+    /// Returns the mods whose saved version changed (the caller saves the settings when there are any).
+    /// </summary>
+    public static IReadOnlyList<string> SaveNewerVersions(Modpack pack, IReadOnlyDictionary<string, SemVersion> targets, IEnumerable<string> nowAtTarget)
+    {
+        var done = nowAtTarget.Where(targets.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var entries = pack.Mods.Where(m => done.Contains(m.ModReference) && m.Version != targets[m.ModReference].ToString()).ToList();
+        foreach (var m in entries) m.Version = targets[m.ModReference].ToString();
+        return entries.Select(m => m.ModReference).ToList();
+    }
 }

@@ -42,7 +42,22 @@ public class CliTests
     {
         foreach (var word in new[] { "black market", "sbm", "take over", "takeover", "hand back", "smr", "ficsit" })
             Assert.DoesNotContain(word, Program.Help, StringComparison.OrdinalIgnoreCase);
-        foreach (var command in new[] { "installs", "mods", "install", "remove", "update", "match", "modpack" })
+        foreach (var command in new[] { "installs", "mods", "install", "remove", "update", "deps", "match", "modpack" })
             Assert.Contains($"  {command}", Program.Help);
+    }
+
+    [Fact]
+    public void NamesComeFromTheProduct()
+    {
+        Assert.Equal(Path.GetFileNameWithoutExtension(Product.CliExeName), Program.ExeName);
+        Assert.StartsWith(Product.Name + ", command line tool.", Program.Help);
+        Assert.Contains($"Usage: {Program.ExeName} <command>", Program.Help);
+    }
+
+    [Fact]
+    public void DepsTakesAnOptionalMod()
+    {
+        var a = Args.Parse(["deps", "ModA", "--on", "2"]);
+        Assert.Equal(("deps", "ModA", "2"), (a.Command, a.Positional.Single(), a.On));
     }
 }

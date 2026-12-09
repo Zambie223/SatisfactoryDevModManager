@@ -18,6 +18,14 @@ public sealed class SourceConfig
     public bool IncludeForks { get; set; }
     public bool IncludeArchived { get; set; }
 
+    /// <summary>Whether the sources cover a repo: listed by name, or its owner is a source user or organization.</summary>
+    public bool Covers(string repo)
+    {
+        var owner = repo.Split('/')[0];
+        return Repos.Contains(repo, StringComparer.OrdinalIgnoreCase) ||
+               Users.Contains(owner, StringComparer.OrdinalIgnoreCase) || Orgs.Contains(owner, StringComparer.OrdinalIgnoreCase);
+    }
+
     /// <summary>
     /// Turns what people paste into a plain name: "https://github.com/user" → "user",
     /// "github.com/owner/repo.git" → "owner/repo". Plain names pass through unchanged.

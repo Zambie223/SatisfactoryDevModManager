@@ -1788,18 +1788,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// For a removal: the installed mods (that aren't being removed too) that require one of <paramref name="removing"/>,
     /// so the game won't load them afterwards. Null when nothing depends on them.
     /// </summary>
-    private static string? DependentsWarning(IReadOnlyList<InstalledMod> installed, IReadOnlyCollection<string> removing)
-    {
-        if (removing.Count == 0) return null;
-        var lines = installed
-            .Where(m => m.Descriptor is not null && !removing.Contains(m.ModReference, StringComparer.OrdinalIgnoreCase))
-            .SelectMany(m => m.Descriptor!.Plugins
-                .Where(d => !d.Optional && d.Enabled && removing.Contains(d.Name, StringComparer.OrdinalIgnoreCase))
-                .Select(d => $"{m.ModReference} needs {d.Name}"))
-            .Distinct().ToList();
-        return lines.Count == 0 ? null
-            : $"Warning: {string.Join("; ", lines)}. The game won't load {(lines.Count == 1 ? "that mod" : "those mods")} without it.";
-    }
+    private static string? DependentsWarning(IReadOnlyList<InstalledMod> installed, IReadOnlyCollection<string> removing) =>
+        InstallChecks.DependentsWarning(installed, removing);
 
     // ---- installs tab -----------------------------------------------------------------------------------
 
@@ -2462,13 +2452,7 @@ public sealed partial class MainViewModel : ObservableObject
     public Task<(ModTarget Target, long Changelist)?> GetExportOriginAsync() => GetSelectedTargetAsync();
 
     /// <summary>Whether the sources cover a repo: listed itself, or its owner is a user or organization being scanned.</summary>
-    public bool RepoInSources(string repo)
-    {
-        var s = _config.Sources;
-        var owner = repo.Split('/')[0];
-        return s.Repos.Contains(repo, StringComparer.OrdinalIgnoreCase) ||
-               s.Users.Contains(owner, StringComparer.OrdinalIgnoreCase) || s.Orgs.Contains(owner, StringComparer.OrdinalIgnoreCase);
-    }
+    public bool RepoInSources(string repo) => _config.Sources.Covers(repo);
 
     /// <summary>Repos a modpack's GitHub mods come from that the sources don't cover.</summary>
     public IReadOnlyList<string> ReposMissingFromSources(IEnumerable<Sdmm.Core.Modpacks.ModpackMod> mods) =>
@@ -2615,12 +2599,10 @@ public sealed partial class MainViewModel : ObservableObject
         // After choosing to update: the pack saves the newer versions of the mods that are now at them.
         void SaveNewerVersions(IEnumerable<string> nowAtTarget)
         {
-            var done = nowAtTarget.Where(targets.ContainsKey).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var entries = pack.Mods.Where(m => done.Contains(m.ModReference) && m.Version != targets[m.ModReference].ToString()).ToList();
-            if (entries.Count == 0) return;
-            foreach (var m in entries) m.Version = targets[m.ModReference].ToString();
+            var saved = Sdmm.Core.Modpacks.ModpackVersions.SaveNewerVersions(pack, targets, nowAtTarget);
+            if (saved.Count == 0) return;
             SaveConfig();
-            Log($"Modpack '{pack.Name}' now saves the newer versions of {string.Join(", ", entries.Select(m => m.ModReference))}.");
+            Log($"Modpack '{pack.Name}' now saves the newer versions of {string.Join(", ", saved)}.");
         }
         var notFound = new List<string>();
 
@@ -2632,12 +2614,7 @@ public sealed partial class MainViewModel : ObservableObject
             var version = targets.TryGetValue(m.ModReference, out var t) ? t : Sdmm.Core.Modpacks.ModpackVersions.Saved(m);
             var build = Sdmm.Core.Modpacks.ModpackVersions.Pick(Candidates(m), m, version, IncludePrereleases);
             if (build is not null) builds.Add(build);
-            else if (m.Source == Sdmm.Core.Modpacks.ModpackSource.Imported)
-                notFound.Add($"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {info.Target} build among your imported zips");
-            else if (m.Repo is { } repo && _discovery?.ScannedRepos.Contains(repo, StringComparer.OrdinalIgnoreCase) != true)
-                notFound.Add($"{m.ModReference}: from {repo}, which {(RepoInSources(repo) ? "couldn't be read (a private repo needs a token that can see it)" : "isn't in your sources")}");
-            else
-                notFound.Add($"{m.ModReference} {m.Version ?? m.Constraint ?? ""}: no {info.Target} build in {m.Repo}'s releases");
+            else notFound.Add(Sdmm.Core.Modpacks.ModpackVersions.NotFoundReason(m, info.Target, _discovery?.ScannedRepos ?? [], _config.Sources));
         }
 
         // Mods from SMR are SMM's to install.
@@ -2724,22 +2701,8 @@ public sealed partial class MainViewModel : ObservableObject
     /// A warning when a local install's drive (or the download cache's) has less room than the downloads need, with
     /// margin for extracting them. Null when there's room, or for remote installs (their space can't be checked).
     /// </summary>
-    private string? DiskSpaceWarning(InstallItem item, long downloadBytes)
-    {
-        long need = downloadBytes * 3 + 200L * 1024 * 1024; // the zip, its extracted copy while staging, and slack
-        var low = new List<string>();
-        foreach (var path in new[] { item.IsRemote ? null : item.Config.Path, CachePath }.OfType<string>())
-        {
-            try
-            {
-                var drive = new DriveInfo(Path.GetPathRoot(Path.GetFullPath(path))!);
-                if (drive.IsReady && drive.AvailableFreeSpace < need)
-                    low.Add($"{drive.Name} has {drive.AvailableFreeSpace / 1048576.0:0} MB free");
-            }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { }
-        }
-        return low.Count == 0 ? null : $"Low disk space: {string.Join(", ", low.Distinct())}; this needs about {need / 1048576.0:0} MB.";
-    }
+    private string? DiskSpaceWarning(InstallItem item, long downloadBytes) =>
+        InstallChecks.DiskSpaceWarning([item.IsRemote ? null : item.Config.Path, CachePath], downloadBytes);
 
     // ---- SMR and updates ----------------------------------------------------------------------------------------
 

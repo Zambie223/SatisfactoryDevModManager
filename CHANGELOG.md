@@ -2,6 +2,27 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
+## Unreleased
+
+The command line tool caught up with changes the app got since 0.4.0.
+
+### Added
+- **Command line `deps`:** installs missing or outdated dependencies of one mod (`deps <mod>`) or of every installed mod, from your sources and imported zips, like the app's **Install missing dependencies**. `mods` points it out when something is missing.
+
+### Changed
+- **Command line `modpack`:**
+  - Mods that can't be found are left out and listed with the reason (a repo that isn't in your sources or can't be read, or no such build), and the rest of the modpack is applied, as in the app since 0.4.4. It exits with 3 when something was left out.
+  - With `--newest`, a saved modpack is updated to the newer versions it installed, as in the app.
+- **Command line, other changes:**
+  - Installing one mod on a server no longer asks first, as in the app since 0.4.5.
+  - It warns about low disk space before downloading, and when removing a mod that other installed mods need.
+  - On a hosted server it connects once per command and plans from the mods it has just read, instead of connecting and reading the server again for each step.
+  - A server that locks its files partway through an install is now reported as locked (exit code 4).
+  - Clearer wording in several messages.
+
+### Fixed
+- Applying a saved modpack with the command line tool also recorded its changes in the modpack the game or server followed before. They now only go into the applied modpack, which becomes the followed one.
+
 ## 0.4.7 (2026-12-05)
 
 ### Changed

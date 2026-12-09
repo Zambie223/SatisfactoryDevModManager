@@ -173,15 +173,17 @@ SatisfactoryDevModManager-cli install ExampleMod            install or update a 
 SatisfactoryDevModManager-cli install ExampleMod v1.2.0     a specific build
 SatisfactoryDevModManager-cli remove ExampleMod
 SatisfactoryDevModManager-cli update --on "My Server" --yes update every dev build that has a newer one
+SatisfactoryDevModManager-cli deps                          install missing or outdated dependencies
 SatisfactoryDevModManager-cli match --game "Steam (C:)" --server "My Server" --change server
 SatisfactoryDevModManager-cli modpack "Coop" --on "My Server"
 ```
 
 - `--on` picks a game or server by its name in the app (or its number from `installs`). Without it, the game you last picked in the app is used.
-- Changes are listed and confirmed before they're made. `--yes` answers yes for you; without a console to ask on (in a script), the answer is no unless `--yes` is given.
+- Removals, updates, matches and modpacks are listed and confirmed before they're made; installing a single mod isn't, as in the app. `--yes` answers yes for you; without a console to ask on (in a script), the answer is no unless `--yes` is given.
 - `--yes` doesn't trust a server key seen for the first time (add `--accept-new-host-key` after comparing it with your host's) or install a file VirusTotal flags (add `--allow-flagged`). VirusTotal checks run if you've turned them on in the app.
-- The same safety checks apply as in the app: the game must be closed, mods SMM or someone else installed are left alone, and a hosted server that's running is detected.
-- Exit codes: 0 done, 1 error, 2 bad arguments, 3 stopped (declined or refused), 4 the server's files are locked (stop the server, then try again).
+- The same safety checks apply as in the app: the game must be closed, mods SMM or someone else installed are left alone, a hosted server that's running is detected, low disk space is pointed out, and a removal that other mods depend on is warned about.
+- `modpack` leaves out mods it can't find (and says why), applies the rest, and then exits with 3. With `--newest`, a saved modpack is updated to the newer versions it installed.
+- Exit codes: 0 done, 1 error, 2 invalid arguments, 3 stopped (declined, refused, or something was left out), 4 the server's files are locked (stop the server, then try again).
 - `--help` lists everything. The command line tool doesn't update itself. If it's in the same folder as the app, the app's update replaces it too; otherwise download the new one from the release page when you update the app.
 
 ## Where SDMM keeps its files

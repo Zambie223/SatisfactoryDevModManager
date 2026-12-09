@@ -87,4 +87,28 @@ public class DependencyFixerTests
         Assert.Contains("SMM", fix.WhyNot);
     }
 
+    [Fact]
+    public void DependentsWarningNamesModsThatNeedARemovedOne()
+    {
+        var installed = new[]
+        {
+            Mod("Lib", "1.0.0"),
+            Mod("ModA", "1.0.0", deps: [("Lib", "^1.0.0")]),
+            Mod("ModB", "1.0.0", deps: [("Lib", "^1.0.0")]),
+        };
+        Assert.Equal("Warning: ModA needs Lib; ModB needs Lib. The game won't load those mods without it.",
+            InstallChecks.DependentsWarning(installed, ["Lib"]));
+        // Removed together: nothing left behind needs it.
+        Assert.Null(InstallChecks.DependentsWarning(installed, ["Lib", "ModA", "ModB"]));
+        Assert.Null(InstallChecks.DependentsWarning(installed, []));
+    }
+
+    [Fact]
+    public void DiskSpaceWarningOnlyWhenADriveIsShort()
+    {
+        var here = Path.GetTempPath();
+        Assert.Null(InstallChecks.DiskSpaceWarning([here, null], 1));
+        Assert.StartsWith("Low disk space: ", InstallChecks.DiskSpaceWarning([here], long.MaxValue / 4));
+    }
+
 }
