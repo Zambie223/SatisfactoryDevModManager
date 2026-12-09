@@ -230,7 +230,7 @@ internal sealed class Session(InstallConfig config, OpenedInstall opened) : IDis
 }
 
 /// <summary>The commands. Everything here is dev builds only: sources' GitHub releases and imported zips.</summary>
-internal sealed class Cli(AppConfig cfg, string configPath, Args a) : IDisposable
+internal sealed partial class Cli(AppConfig cfg, string configPath, Args a) : IDisposable
 {
     private const int KeepBuildsPerAsset = 2;
     private DiscoveryResult? _discovery;
@@ -447,6 +447,8 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a) : IDisposabl
         return Confirm("Install anyway?");
     }
 
+    private PackageCache CreateCache() => new(Path.Combine(CacheDir, "packages"));
+
     /// <summary>
     /// Downloads (or reuses) the builds, runs the VirusTotal check when it's on, plans with the usual safety checks and
     /// installs. Returns false when stopped (declined, refused or flagged); errors throw.
@@ -454,29 +456,43 @@ internal sealed class Cli(AppConfig cfg, string configPath, Args a) : IDisposabl
     /// <param name="follow">Bring the change into the modpack this install follows (not when applying a modpack, which becomes the followed one).</param>
     private async Task<bool> InstallBuildsAsync(Session s, IReadOnlyList<ModBuild> builds, bool restartNote = true, bool follow = true, bool spaceChecked = false)
     {
-        var target = s.Info.Target;
         EnsureWritable(s);
-        if (!spaceChecked && !CheckDiskSpace(s, builds.Sum(b => b.LocalZips is null && b.Assets.TryGetValue(target, out var x) ? x.Size : 0)))
+        if (!spaceChecked && !CheckDiskSpace(s, builds.Sum(b => b.LocalZips is null && b.Assets.TryGetValue(s.Info.Target, out var x) ? x.Size : 0)))
             return false;
-        var cache = new PackageCache(Path.Combine(CacheDir, "packages"));
+        var cache = CreateCache();
+        var requests = await DownloadBuildsAsync(builds, s.Info.Target, cache);
+        return await InstallRequestsAsync(s, requests, cache, restartNote, follow);
+    }
+
+    /// <summary>Downloads (or reuses from the cache) GitHub builds and imported zips for a platform.</summary>
+    private async Task<List<InstallRequest>> DownloadBuildsAsync(IReadOnlyList<ModBuild> builds, ModTarget target, PackageCache cache)
+    {
         var requests = new List<InstallRequest>();
-        using (var gh = CreateGitHub())
+        if (builds.Count == 0) return requests;
+        using var gh = CreateGitHub();
+        foreach (var b in builds)
         {
-            foreach (var b in builds)
+            if (!b.Assets.TryGetValue(target, out var asset))
+                throw new CliException($"{b.ModReference} {b.Tag} has no {target} build.");
+            if (b.LocalZips?.TryGetValue(target, out var localZip) == true)
             {
-                if (!b.Assets.TryGetValue(target, out var asset))
-                    throw new CliException($"{b.ModReference} {b.Tag} has no {target} build.");
-                if (b.LocalZips?.TryGetValue(target, out var localZip) == true)
-                {
-                    Say($"{b.ModReference}: using imported {asset.Name} {b.Tag}");
-                    requests.Add(new InstallRequest(ModPackage.Open(localZip), new PackageSource(null, b.Tag, asset.Name)));
-                    continue;
-                }
-                Say($"{b.ModReference}: getting {asset.Name} ({asset.Size / 1048576.0:0.0} MB) from {b.RepoFullName} {b.Tag}");
-                requests.Add(new InstallRequest(await cache.GetAsync(gh, b, target), new PackageSource(b.RepoFullName, b.Tag, asset.Name)));
+                Say($"{b.ModReference}: using imported {asset.Name} {b.Tag}");
+                requests.Add(new InstallRequest(ModPackage.Open(localZip), new PackageSource(null, b.Tag, asset.Name)));
+                continue;
             }
+            Say($"{b.ModReference}: getting {asset.Name} ({asset.Size / 1048576.0:0.0} MB) from {b.RepoFullName} {b.Tag}");
+            requests.Add(new InstallRequest(await cache.GetAsync(gh, b, target), new PackageSource(b.RepoFullName, b.Tag, asset.Name)));
         }
-        if (!await VirusTotalAsync(requests)) return false;
+        return requests;
+    }
+
+    /// <summary>Plans (with the usual safety checks) and installs downloaded packages. False when stopped; errors throw.</summary>
+    /// <param name="virusTotalChecked">The caller already ran the VirusTotal check.</param>
+    private async Task<bool> InstallRequestsAsync(Session s, IReadOnlyList<InstallRequest> requests, PackageCache cache, bool restartNote = true,
+        bool follow = true, bool virusTotalChecked = false)
+    {
+        if (requests.Count == 0) return true;
+        if (!virusTotalChecked && !await VirusTotalAsync(requests)) return false;
 
         var smm = s.Config.IsRemote ? null : SmmState.Load(cfg.SmmDirectory);
         // A hosted server's mods were just read; planning from that list saves reading every mod again.
