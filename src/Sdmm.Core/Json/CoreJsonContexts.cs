@@ -27,6 +27,7 @@ internal sealed partial class CoreJsonContext : JsonSerializerContext;
     PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower,
     PropertyNameCaseInsensitive = true,
     DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(GitHubRepo))]
 [JsonSerializable(typeof(List<GitHubRepo>))]
 [JsonSerializable(typeof(List<GitHubRelease>))]
 internal sealed partial class GitHubJsonContext : JsonSerializerContext;

@@ -58,7 +58,7 @@ public sealed record ModBuild(
     public string RepoFullName => $"{Owner}/{Repo}";
     /// <summary>The release's notes (Markdown), if any.</summary>
     public string? ReleaseNotes { get; init; }
-    /// <summary>The repo's one-line description, when it was listed through a user or org scan.</summary>
+    /// <summary>The repo's one-line description, if it has one.</summary>
     public string? RepoDescription { get; init; }
     /// <summary>For a zip imported by hand (see <see cref="Cache.ImportedZips"/>): the local file per platform. Null for GitHub builds.</summary>
     public IReadOnlyDictionary<ModTarget, string>? LocalZips { get; init; }
@@ -117,6 +117,9 @@ public sealed class ModDiscovery
 
         void Add(GitHubRepo r) => repos.TryAdd(r.FullName, (r.Owner.Login, r.Name, r.Description));
 
+        // Repos only in the Repos list: no listing came with their description, so each gets one more request.
+        var listedOnly = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
         var users = config.Users.Select(u => u.Trim()).Where(u => u.Length > 0).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         if (users.Count > 0 && _gh.HasToken)
         {
@@ -165,18 +168,20 @@ public sealed class ModDiscovery
                 Fail(entry, $"'{entry}' is not in owner/repo form.");
                 continue;
             }
-            repos.TryAdd(entry, (parts[0], parts[1], null));
+            if (repos.TryAdd(entry, (parts[0], parts[1], null))) listedOnly.Add(entry);
         }
 
         // Fetch releases a few repos at a time.
         var builds = new List<ModBuild>();
         var gate = new SemaphoreSlim(4);
-        var tasks = repos.Values.Select(async r =>
+        var tasks = repos.Select(async pair =>
         {
+            var r = pair.Value;
             await gate.WaitAsync(ct);
             try
             {
                 var releases = await _gh.GetReleasesAsync(r.Owner, r.Name, ct);
+                if (listedOnly.Contains(pair.Key)) r.Description = await DescriptionAsync(r.Owner, r.Name, ct);
                 return (r, releases, error: (GitHubApiException?)null);
             }
             catch (GitHubApiException ex)
@@ -212,6 +217,21 @@ public sealed class ModDiscovery
             Problems = problems,
             RateLimitResetsAt = _gh.RateLimitedUntil,
         };
+    }
+
+    // Best effort: a failure only leaves the description out, so it isn't reported as a problem with the source.
+    // Without a token, a cached copy is used as it is: those requests are limited to 60 an hour, and GitHub counts
+    // an unchanged (304) answer against that limit too.
+    private async Task<string?> DescriptionAsync(string owner, string name, CancellationToken ct)
+    {
+        try
+        {
+            return (await _gh.GetRepoAsync(owner, name, preferCache: !_gh.HasToken, ct))?.Description;
+        }
+        catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or System.Text.Json.JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>One release can hold several mods (a multi-mod repo); assets are grouped by mod reference.</summary>

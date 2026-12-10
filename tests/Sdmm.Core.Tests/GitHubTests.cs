@@ -69,6 +69,70 @@ public class GitHubTests
         Assert.DoesNotContain(http.Requests, r => r.RequestUri!.AbsolutePath == "/user/repos"); // no token: no private listing
     }
 
+    private static string Described(string owner, string name, string description) =>
+        $$"""{ "id": 2, "name": "{{name}}", "full_name": "{{owner}}/{{name}}", "owner": { "login": "{{owner}}" }, "description": "{{description}}" }""";
+
+    [Fact]
+    public async Task ListedReposGetTheirDescription()
+    {
+        var http = new FakeHttp()
+            .OnJson("/user/repos?affiliation=owner,collaborator,organization_member&per_page=100", "[]")
+            .OnJson("/users/me/repos?type=owner&per_page=100", $"[{Described("me", "Scanned", "From the listing")}]")
+            .OnJson("/repos/me/Scanned/releases?per_page=100", $"[{Release("v1.0.0", assets: ["Scanned-Windows.zip"])}]")
+            .OnJson("/repos/other/Listed", Described("other", "Listed", "A listed mod"), etag: "\"d1\"")
+            .OnJson("/repos/other/Listed/releases?per_page=100", $"[{Release("v1.0.0", assets: ["Listed-Windows.zip"])}]")
+            .OnJson("/repos/other/Bare/releases?per_page=100", $"[{Release("v1.0.0", assets: ["Bare-Windows.zip"])}]");
+        using var gh = new GitHubClient("token", new MemoryEtagCache(), http);
+        var config = new SourceConfig { Users = ["me"], Repos = ["other/Listed", "other/Bare", "me/Scanned"] };
+
+        var result = await new ModDiscovery(gh).DiscoverAsync(config, Ct);
+
+        string? Description(string mod) => result.Mods.Single(m => m.ModReference == mod).Builds.Single().RepoDescription;
+        Assert.Equal("A listed mod", Description("Listed"));
+        Assert.Equal("From the listing", Description("Scanned"));
+        Assert.Null(Description("Bare")); // its details couldn't be read (404): no description, and no problem reported
+        Assert.Empty(result.Problems);
+        Assert.DoesNotContain(http.Requests, r => r.RequestUri!.AbsolutePath == "/repos/me/Scanned"); // the listing had it
+
+        // With a token, the next refresh asks again with the ETag (an unchanged answer is free).
+        int before = http.Requests.Count;
+        await new ModDiscovery(gh).DiscoverAsync(config, Ct);
+        var again = http.Requests.Skip(before).Single(r => r.RequestUri!.AbsolutePath == "/repos/other/Listed");
+        Assert.True(again.Headers.Contains("If-None-Match"));
+    }
+
+    [Fact]
+    public async Task WithoutATokenListedRepoDescriptionsComeFromTheCache()
+    {
+        var http = new FakeHttp()
+            .OnJson("/repos/other/Listed", Described("other", "Listed", "A listed mod"), etag: "\"d1\"")
+            .OnJson("/repos/other/Listed/releases?per_page=100", $"[{Release("v1.0.0", assets: ["Listed-Windows.zip"])}]", etag: "\"r1\"");
+        using var gh = new GitHubClient(null, new MemoryEtagCache(), http);
+        var config = new SourceConfig { Repos = ["other/Listed"] };
+
+        await new ModDiscovery(gh).DiscoverAsync(config, Ct);
+        int before = http.Requests.Count;
+        var result = await new ModDiscovery(gh).DiscoverAsync(config, Ct);
+
+        Assert.Equal("A listed mod", result.Mods.Single().Builds.Single().RepoDescription);
+        Assert.Equal(["/repos/other/Listed/releases"], http.Requests.Skip(before).Select(r => r.RequestUri!.AbsolutePath));
+    }
+
+    [Fact]
+    public async Task ListedRepoDescriptionFailureLeavesNoNote()
+    {
+        var http = new FakeHttp()
+            .On("/repos/other/Listed", _ => new HttpResponseMessage(HttpStatusCode.ServiceUnavailable))
+            .OnJson("/repos/other/Listed/releases?per_page=100", $"[{Release("v1.0.0", assets: ["Listed-Windows.zip"])}]");
+        using var gh = NoWaitClient(http);
+
+        var result = await new ModDiscovery(gh).DiscoverAsync(new SourceConfig { Repos = ["other/Listed"] }, Ct);
+
+        Assert.Null(result.Mods.Single().Builds.Single().RepoDescription);
+        Assert.Empty(result.Problems);
+        Assert.Equal(3, http.Requests.Count(r => r.RequestUri!.AbsolutePath == "/repos/other/Listed")); // retried as usual
+    }
+
     [Fact]
     public async Task ErrorsAreReportedPerSourceWithoutFailingTheRest()
     {

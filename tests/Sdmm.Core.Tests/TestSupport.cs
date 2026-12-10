@@ -144,7 +144,7 @@ public sealed class FakeHttp : HttpMessageHandler
 
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        Requests.Add(request);
+        lock (Requests) Requests.Add(request); // discovery sends several requests at once
         foreach (var (match, respond) in _routes)
             if (match(request.RequestUri!)) return Task.FromResult(respond(request));
         return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound)

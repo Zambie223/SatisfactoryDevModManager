@@ -61,6 +61,18 @@ public sealed partial class GitHubClient : IDisposable
     public Task<List<GitHubRepo>> GetOrgReposAsync(string org, CancellationToken ct = default) =>
         GetPagedAsync<GitHubRepo>($"orgs/{Uri.EscapeDataString(org)}/repos?type=all&per_page=100", ct);
 
+    /// <summary>
+    /// One repo's details, for its description. Best effort: GitHub being down or out of requests leaves no note
+    /// (<see cref="TakeStaleNotes"/>), because a missing description changes nothing else. With
+    /// <paramref name="preferCache"/>, a cached copy is used without asking GitHub at all.
+    /// </summary>
+    public async Task<GitHubRepo?> GetRepoAsync(string owner, string repo, bool preferCache = false, CancellationToken ct = default)
+    {
+        var (body, _) = await GetJsonAsync(new Uri(ApiBase, $"repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}"), ct,
+            preferCache: preferCache, quiet: true);
+        return JsonSerializer.Deserialize(body, GitHubJsonContext.Default.GitHubRepo);
+    }
+
     public Task<List<GitHubRelease>> GetReleasesAsync(string owner, string repo, CancellationToken ct = default) =>
         GetPagedAsync<GitHubRelease>($"repos/{Uri.EscapeDataString(owner)}/{Uri.EscapeDataString(repo)}/releases?per_page=100", ct);
 
@@ -147,18 +159,25 @@ public sealed partial class GitHubClient : IDisposable
     /// GET with ETag caching. Returns the body and the next-page URL from the Link header.
     /// Transient failures (502/503/504, network errors, timeouts) are retried twice. If GitHub is still failing
     /// and a cached copy exists, the cached copy is returned and a note is recorded (see <see cref="TakeStaleNotes"/>).
+    /// With <paramref name="preferCache"/>, a cached copy is returned without a request; with <paramref name="quiet"/>,
+    /// no note is recorded.
     /// </summary>
-    private async Task<(string Body, Uri? Next)> GetJsonAsync(Uri url, CancellationToken ct)
+    private async Task<(string Body, Uri? Next)> GetJsonAsync(Uri url, CancellationToken ct, bool preferCache = false, bool quiet = false)
     {
         var key = _cacheScope + " " + url.AbsoluteUri;
         _cache.TryGet(key, out var cachedEtag, out var cachedBody);
+        if (preferCache && cachedBody.Length > 0) return Unwrap(cachedBody);
+        void Note(StaleNote note)
+        {
+            if (!quiet) _staleNotes.Enqueue(note);
+        }
 
         if (RateLimitedUntil is { } until)
         {
             // The limit is already used up: answer from the cache, or fail without sending anything.
             if (cachedBody.Length > 0)
             {
-                _staleNotes.Enqueue(new StaleNote(url.PathAndQuery, "GitHub request limit reached", RateLimited: true));
+                Note(new StaleNote(url.PathAndQuery, "GitHub request limit reached", RateLimited: true));
                 return Unwrap(cachedBody);
             }
             throw new GitHubApiException(403,
@@ -196,7 +215,7 @@ public sealed partial class GitHubClient : IDisposable
                         MarkRateLimited(error);
                         if (cachedBody.Length > 0)
                         {
-                            _staleNotes.Enqueue(new StaleNote(url.PathAndQuery, "GitHub request limit reached", RateLimited: true));
+                            Note(new StaleNote(url.PathAndQuery, "GitHub request limit reached", RateLimited: true));
                             return Unwrap(cachedBody);
                         }
                     }
@@ -222,7 +241,7 @@ public sealed partial class GitHubClient : IDisposable
                 await Delay(RetryDelays[attempt], ct);
                 continue;
             }
-            _staleNotes.Enqueue(new StaleNote(url.PathAndQuery, failure, RateLimited: false));
+            Note(new StaleNote(url.PathAndQuery, failure, RateLimited: false));
             return Unwrap(cachedBody);
         }
     }
