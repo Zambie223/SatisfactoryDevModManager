@@ -5,7 +5,7 @@ Changes since the first public release of Satisfactory Dev Mod Manager. The firs
 ## Unreleased
 
 ### Fixed
-- Repos added to your sources one at a time (as `owner/repo`) now show their GitHub description. Before, their mods showed "No description." unless they were also on SMR. Without a token, SDMM reads each description once and then keeps it, to save GitHub requests.
+- Repos added to your sources one at a time (as `owner/repo`) now show their GitHub description. Before, their mods showed "No description." in the details pane, and in the list too unless the mod is on SMR. Without a token, SDMM reads each description once and then keeps it, to save GitHub requests.
 
 ## 0.4.8 (2026-12-09)
 
