@@ -2,7 +2,7 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
-## Unreleased
+## 0.4.9 (2026-12-10)
 
 ### Fixed
 - Repos added to your sources one at a time (as `owner/repo`) now show their GitHub description. Before, their mods showed "No description." in the details pane, and in the list too unless the mod is on SMR. Without a token, SDMM reads each description once and then keeps it, to save GitHub requests.
