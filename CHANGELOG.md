@@ -2,7 +2,7 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
-## Unreleased
+## 0.4.10 (2026-12-11)
 
 ### Added
 - **Check again after being away:** when SDMM comes back after 30 minutes or more in the background, it checks GitHub for new builds and reads the selected game or server again, without pop-ups (problems go to the activity log). Set the time (15, 30, 60 or 120 minutes) or turn it off under **Settings → Updates**.
