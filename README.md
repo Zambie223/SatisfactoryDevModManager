@@ -22,7 +22,7 @@ SDMM is an unofficial community tool. It is not affiliated with or endorsed by C
 
 ## Dedicated servers (hosted or on your PC)
 
-SDMM manages dedicated servers rented from a host and dedicated servers running on your own PC the same way. Switch the top of the sidebar from **My game** to **Server** to manage a server's mods directly: the list then shows the server's mods, and Install, Update and Remove act on the server. Restart the server afterwards so it loads the change; a hosted server usually has to be stopped first (see below).
+SDMM manages dedicated servers rented from a host and dedicated servers running on your own PC the same way. Switch the top of the sidebar from **My game** to **Server** to manage a server's mods directly: the list then shows the server's mods, and Install, Update and Remove act on the server. Switching back and forth shows what was read last, without reading the game or server again; **Check for new mod builds** reads the selected one again, and so does coming back to SDMM after 30 minutes or more in the background (**Settings → Updates**). Restart the server afterwards so it loads the change; a hosted server usually has to be stopped first (see below).
 
 Click **Add server…** (in Server mode, or under **Settings → Games & servers**) and pick the kind:
 
@@ -79,7 +79,7 @@ Mods in a pack that come from SMR are listed but not installed; install those wi
 
 ## GitHub token (recommended)
 
-Without a token, GitHub allows 60 requests per hour. Each **Check for new mod builds** costs about 2 + (number of scanned repos) requests, so a few checks can use that up. A read-only token raises the limit to 5,000 per hour. Tokens are free with any GitHub account.
+Without a token, GitHub allows 60 requests per hour. Each **Check for new mod builds** (and the automatic one when you come back after a while) costs about 2 + (number of scanned repos) requests, so a few checks can use that up. A read-only token raises the limit to 5,000 per hour. Tokens are free with any GitHub account.
 
 1. Sign in to GitHub and open **Settings → Developer settings → Personal access tokens → Fine-grained tokens**, then click **Generate new token**. The direct link is <https://github.com/settings/personal-access-tokens/new>.
 2. Name it (for example "SDMM") and pick an expiration. When it expires, make a new one.

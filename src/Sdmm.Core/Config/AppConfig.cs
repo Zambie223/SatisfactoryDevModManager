@@ -81,6 +81,12 @@ public sealed class AppConfig
     public bool UseSmr { get; set; } = true;
     /// <summary>Check GitHub for a newer SDMM when the app starts.</summary>
     public bool CheckForUpdatesOnStartup { get; set; } = true;
+    /// <summary>
+    /// Check GitHub and read the selected game or server again when the app comes back after at least
+    /// <see cref="RefreshAfterAwayMinutes"/> in the background.
+    /// </summary>
+    public bool RefreshAfterAway { get; set; } = true;
+    public int RefreshAfterAwayMinutes { get; set; } = 30;
     /// <summary>Release tag the user chose to skip; the startup check won't prompt for it again.</summary>
     public string? SkippedUpdateTag { get; set; }
     /// <summary>The game install selected when SDMM last closed (<see cref="InstallConfig.Key"/>), selected again at startup.</summary>

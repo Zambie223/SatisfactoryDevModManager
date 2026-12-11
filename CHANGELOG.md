@@ -4,7 +4,11 @@ Changes since the first public release of Satisfactory Dev Mod Manager. The firs
 
 ## Unreleased
 
+### Added
+- **Check again after being away:** when SDMM comes back after 30 minutes or more in the background, it checks GitHub for new builds and reads the selected game or server again, without pop-ups (problems go to the activity log). Set the time (15, 30, 60 or 120 minutes) or turn it off under **Settings → Updates**.
+
 ### Changed
+- Switching between **My game** and **Server** no longer reads the game or server again each time: it shows what was read last. **Check for new mod builds** reads the selected one again (the other is read again the next time you switch to it), and a change SDMM makes to the side you're not looking at (for example with Sync) makes it read that side again.
 - Removing or updating a mod on a hosted SFTP server deletes the old files several at a time instead of one by one. In a test on a hosted server, deleting a 60-file mod took about 1.3 s instead of about 8 s.
 
 ## 0.4.9 (2026-12-10)

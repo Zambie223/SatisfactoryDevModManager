@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Sdmm.App"
+        xmlns:vm="clr-namespace:Sdmm.App.ViewModels"
         xmlns:core="clr-namespace:Sdmm.Core;assembly=Sdmm.Core"
         Title="Settings" Width="1060" Height="620" MinWidth="820" MinHeight="460"
         Icon="{Binding Icon, Source={x:Static local:Brand.Current}}" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
@@ -300,6 +301,16 @@
                 <CheckBox Content="Check for updates at startup" IsChecked="{Binding CheckUpdatesOnStartup}" Margin="0,12,0,0" />
                 <TextBlock Style="{StaticResource Hint}"
                            Text="Updates come from this app's GitHub releases. The new exe is checked against GitHub's SHA-256 checksum before it replaces this one." />
+
+                <TextBlock Style="{StaticResource Header}" Text="Mod list" Margin="0,22,0,0" />
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <CheckBox x:Name="RefreshAfterAwayBox" Content="Check again when I come back after" IsChecked="{Binding RefreshAfterAway}" VerticalAlignment="Center" />
+                    <ComboBox ItemsSource="{x:Static vm:MainViewModel.RefreshAfterAwayChoices}" SelectedItem="{Binding RefreshAfterAwayMinutes}"
+                              IsEnabled="{Binding IsChecked, ElementName=RefreshAfterAwayBox}" Width="70" Margin="8,0,8,0" AutomationProperties.Name="Minutes away" />
+                    <TextBlock Text="minutes away" VerticalAlignment="Center" />
+                </StackPanel>
+                <TextBlock Style="{StaticResource Hint}"
+                           Text="When this app has been in the background that long, it checks GitHub for new builds and reads the selected game or server again. Otherwise the list is only read again when you click Check for new mod builds: switching between My game and Server shows what was read last." />
             </StackPanel>
         </Grid>
     </Grid>

@@ -57,6 +57,11 @@ public partial class MainWindow : Window, IDialogs
             await _vm.StartAsync();
             await _vm.CheckForUpdatesOnStartupAsync();
         };
+        // Coming back after a while (Settings → Updates): timed from when the whole app went to the background, so opening
+        // one of its own dialogs doesn't count as being away.
+        Application.Current.Deactivated += (_, _) => _awaySince ??= DateTime.UtcNow;
+        Application.Current.Activated += async (_, _) => await BackFromAwayAsync();
+        Activated += async (_, _) => await BackFromAwayAsync();
         // Closing mid-install could leave a mod half swapped in (the next install cleans up, but say so).
         Closing += (_, e) =>
         {
@@ -76,6 +81,26 @@ public partial class MainWindow : Window, IDialogs
     }
 
     // ---- sidebar popups ---------------------------------------------------------------------------------
+
+    private DateTime? _awaySince;
+    private TimeSpan _awayPending;
+
+    /// <summary>
+    /// After the app comes back from the background: refreshes if it was away long enough. Waits until the main window
+    /// itself is active, so it never reads behind an open dialog (Settings or Sync may be changing what's read).
+    /// </summary>
+    private async Task BackFromAwayAsync()
+    {
+        if (_awaySince is { } since)
+        {
+            _awayPending = DateTime.UtcNow - since;
+            _awaySince = null;
+        }
+        if (_awayPending == TimeSpan.Zero || !IsActive || OwnedWindows.Cast<Window>().Any(w => w.IsVisible)) return;
+        var away = _awayPending;
+        _awayPending = TimeSpan.Zero;
+        await _vm.RefreshAfterAwayAsync(away);
+    }
 
     private void ShowPopup(Window w)
     {

@@ -202,6 +202,8 @@ public sealed partial class MainViewModel : ObservableObject
         _includePrereleases = _config.IncludePrereleases;
         _useSmr = _config.UseSmr;
         _checkUpdatesOnStartup = _config.CheckForUpdatesOnStartup;
+        _refreshAfterAway = _config.RefreshAfterAway;
+        _refreshAfterAwayMinutes = _config.RefreshAfterAwayMinutes > 0 ? _config.RefreshAfterAwayMinutes : 30;
         LoadSourcesIntoForm();
         UpdateTokenStatus();
         UpdateVirusTotalStatus();
@@ -520,7 +522,11 @@ public sealed partial class MainViewModel : ObservableObject
     public void CloseServerConnections() => _connections.Dispose();
 
     /// <summary>Opens an install. For an SFTP server this reuses the connection kept from the last action.</summary>
-    private OpenedInstall Open(InstallItem item) => _connections.Open(item, () => Connect(item));
+    private OpenedInstall Open(InstallItem item)
+    {
+        if (IsBusy && !IsReadOnlyBusy) lock (_touched) _touched.Add(item);
+        return _connections.Open(item, () => Connect(item));
+    }
 
     private OpenedInstall Connect(InstallItem item) =>
         InstallFactory.Open(item.Config, SecretProtector.Unprotect,
@@ -535,7 +541,9 @@ public sealed partial class MainViewModel : ObservableObject
             });
 
     /// <param name="readOnly">Only reads (lists mods, checks GitHub): the install pickers stay usable meanwhile.</param>
-    private async Task RunBusy(string status, Func<Task> work, bool readOnly = false)
+    /// <param name="quiet">Started by the app, not the user (coming back after a while): failures go to the activity log
+    /// instead of a dialog.</param>
+    private async Task RunBusy(string status, Func<Task> work, bool readOnly = false, bool quiet = false)
     {
         IsBusy = true;
         IsReadOnlyBusy = readOnly;
@@ -555,7 +563,7 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     Log("ERROR: " + ex.Message);
                     await RefreshTouchedAsync();
-                    if (!AskServerStopped(SelectedInstall, refusal.Message))
+                    if (quiet || !AskServerStopped(SelectedInstall, refusal.Message))
                     {
                         Status = "The server refused the change; it's probably running.";
                         break;
@@ -575,13 +583,14 @@ public sealed partial class MainViewModel : ObservableObject
             Status = "Failed: " + ex.Message;
             Log("ERROR: " + ex.Message);
             Sdmm.Core.Diagnostics.FileLog.WriteError("error", status.TrimEnd('.', '…'), ex);
-            _dialogs.Error(status.TrimEnd('.', '…'), Explain(ex));
+            if (!quiet) _dialogs.Error(status.TrimEnd('.', '…'), Explain(ex));
             await RefreshTouchedAsync();
         }
         finally
         {
             IsBusy = false;
             IsReadOnlyBusy = false;
+            if (!readOnly) DropTouchedReads();
         }
         // Settings changed during the operation: check GitHub again once (no loop, the flags are cleared first).
         if (_refreshWhenIdle)
@@ -590,11 +599,11 @@ public sealed partial class MainViewModel : ObservableObject
             _selectionChangedWhileBusy = false;
             await RefreshAsync();
         }
-        // The selection changed during the operation: rebuild once.
+        // The selection changed during the operation: rebuild once (from the saved read, if there is one).
         else if (_selectionChangedWhileBusy)
         {
             _selectionChangedWhileBusy = false;
-            await RebuildRowsAsync();
+            await RebuildRowsAsync(reuseScan: true);
         }
     }
 
@@ -659,7 +668,7 @@ public sealed partial class MainViewModel : ObservableObject
             _selectionChangedWhileBusy = true;
             if (IsReadOnlyBusy) _readCts?.Cancel(); // only reading: stop now rather than wait for a slow server
         }
-        else _ = RebuildRowsAsync();
+        else _ = RebuildRowsAsync(reuseScan: true); // its saved read, if it has one
     }
 
     partial void OnSelectedLocalChanged(InstallItem? value)
@@ -734,12 +743,36 @@ public sealed partial class MainViewModel : ObservableObject
     private bool CanRefresh() => !IsBusy;
 
     [RelayCommand(CanExecute = nameof(CanRefresh))]
-    private Task RefreshAsync() => RunBusy("Checking GitHub…", readOnly: true, work: async () =>
+    private Task RefreshAsync() => RefreshCoreAsync(automatic: false);
+
+    /// <summary>Set during an automatic refresh: no pop-ups (problems go to the activity log, the banners still show).</summary>
+    private bool _quietRefresh;
+
+    /// <summary>
+    /// Checks GitHub (when there are sources) and reads the selected install again. Every saved read is dropped first,
+    /// so the other installs are read again the next time they're picked.
+    /// </summary>
+    private Task RefreshCoreAsync(bool automatic) => RunBusy("Checking GitHub…", readOnly: true, quiet: automatic, work: async () =>
+    {
+        _scans.Clear();
+        _quietRefresh = automatic;
+        try
+        {
+            await CheckGitHubAndReadAsync(automatic);
+        }
+        finally
+        {
+            _quietRefresh = false;
+        }
+    });
+
+    private async Task CheckGitHubAndReadAsync(bool automatic)
     {
         var sources = _config.Sources;
         if (sources.Users.Count + sources.Orgs.Count + sources.Repos.Count == 0)
         {
-            PromptForSources();
+            await BuildRowsAsync();
+            if (!automatic) PromptForSources();
             return;
         }
         using var gh = CreateGitHub();
@@ -751,8 +784,9 @@ public sealed partial class MainViewModel : ObservableObject
         _smm = SmmState.Load(_config.SmmDirectory);
         await BuildRowsAsync();
         await LoadSmrAsync(refreshAll: true);
-        ReportDiscoveryProblems(_discovery);
-    });
+        if (automatic && _discovery.IsIncomplete) Log($"Some sources couldn't be read ({_discovery.Problems.Count}); click 'Check for new mod builds' for details.");
+        else ReportDiscoveryProblems(_discovery);
+    }
 
     /// <summary>
     /// Warns when the mod list is incomplete or out of date: the GitHub request limit ran out, GitHub was down, or
@@ -823,7 +857,8 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task RebuildRowsAsync(bool reuseScan = false)
     {
         if (IsBusy) return;
-        await RunBusy(reuseScan ? "Updating the list…" : SelectedInstall is { IsServer: true } ? "Reading the server…" : "Reading install…", readOnly: true, work: async () =>
+        bool saved = reuseScan && SelectedInstall is { } picked && _scans.ContainsKey(picked);
+        await RunBusy(saved ? "Updating the list…" : SelectedInstall is { IsServer: true } ? "Reading the server…" : "Reading install…", readOnly: true, work: async () =>
         {
             await BuildRowsAsync(reuseScan);
             // Rows for an install picked after the last GitHub check (or the first one, added on first launch)
@@ -847,12 +882,12 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         InstallRead read;
-        bool fresh = !(reuseScan && _scan is { } cached && cached.Item == item);
+        bool fresh = !(reuseScan && _scans.ContainsKey(item));
         using var readCts = new CancellationTokenSource();
         _readCts = readCts;
         try
         {
-            read = fresh ? await Task.Run(() => ReadInstall(item, readCts.Token)) : _scan!.Value.Read;
+            read = fresh ? await Task.Run(() => ReadInstall(item, readCts.Token)) : _scans[item];
         }
         catch (Exception) when (readCts.IsCancellationRequested)
         {
@@ -869,7 +904,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
         // A hosted server whose Mods folder is locked is almost certainly running: say so now, not only in the banner.
         // Only once per server per session for reading (checking for builds re-reads it); changes always ask.
-        while (fresh && read.LockError is { } locked && !_lockPromptDeclined.Contains(item.Config.Key))
+        while (fresh && !_quietRefresh && read.LockError is { } locked && !_lockPromptDeclined.Contains(item.Config.Key))
         {
             if (!AskServerStopped(item, locked))
             {
@@ -882,7 +917,7 @@ public sealed partial class MainViewModel : ObservableObject
         // Hosts lock the Mods folder while the server runs, and changes need it unlocked: locked now means the server
         // was started after the last change, so it has loaded it.
         else ClearRestartPending(item);
-        _scan = (item, read);
+        _scans[item] = read;
         var (target, installed, lockError, problems) = (read.Target, read.Mods, read.LockError, read.Problems);
         item.Status = $"{target}, {installed.Count} mod{(installed.Count == 1 ? "" : "s")}" + (lockError is null ? "" : " · Mods folder locked");
         ServerLockText = lockError is null ? "" : LockedMessage(lockError);
@@ -933,8 +968,32 @@ public sealed partial class MainViewModel : ObservableObject
     private sealed record InstallRead(ModTarget Target, IReadOnlyList<InstalledMod> Mods, string? LockError,
         IReadOnlyDictionary<string, IReadOnlyList<ModProblem>> Problems, long Changelist = 0);
 
-    /// <summary>The last full read of an install, reused when nothing on disk changed (toggles) or patched after a change.</summary>
-    private (InstallItem Item, InstallRead Read)? _scan;
+    /// <summary>
+    /// The last full read of each install (patched after a change), reused when the install is picked again: switching
+    /// between the game and server tabs doesn't read them again. "Check for new mod builds" (and coming back after a
+    /// while, see <see cref="RefreshAfterAwayAsync"/>) drops them all; a change that reaches an install that isn't
+    /// selected drops its read (see <see cref="_touched"/>).
+    /// </summary>
+    private readonly Dictionary<InstallItem, InstallRead> _scans = new();
+
+    /// <summary>The saved read of the selected install, if there is one.</summary>
+    private (InstallItem Item, InstallRead Read)? CurrentScan =>
+        SelectedInstall is { } i && _scans.TryGetValue(i, out var read) ? (i, read) : null;
+
+    /// <summary>Installs opened by the running change (not a read-only operation); see <see cref="DropTouchedReads"/>.</summary>
+    private readonly HashSet<InstallItem> _touched = new();
+
+    /// <summary>
+    /// After a change: drops the saved reads of the installs it opened other than the selected one (sync, modpacks and
+    /// matching can change the other side). The selected install's read is patched by RefreshAfterChangeAsync.
+    /// </summary>
+    private void DropTouchedReads()
+    {
+        List<InstallItem> touched;
+        lock (_touched) { touched = _touched.ToList(); _touched.Clear(); }
+        foreach (var t in touched)
+            if (t != SelectedInstall) _scans.Remove(t);
+    }
 
     /// <summary>Mods changed by the running operation (installed, removed, taken over); RefreshAfterChangeAsync re-reads only these.</summary>
     private readonly HashSet<string> _changed = new(StringComparer.OrdinalIgnoreCase);
@@ -958,15 +1017,14 @@ public sealed partial class MainViewModel : ObservableObject
         NoteForModpack(item, refs);
         if (item != SelectedInstall)
         {
-            if (_scan?.Item == item) _scan = null; // read it fresh when it's picked again
+            _scans.Remove(item); // read it fresh when it's picked again
             return;
         }
-        if (_scan is not { } cached || cached.Item != item)
+        if (!_scans.TryGetValue(item, out var prev))
         {
             await BuildRowsAsync();
             return;
         }
-        var prev = cached.Read;
         var smm = item.IsRemote ? null : _smm;
         var read = await Task.Run(() =>
         {
@@ -983,7 +1041,7 @@ public sealed partial class MainViewModel : ObservableObject
             // A change just went through, so the Mods folder was writable.
             return prev with { Mods = mods, Problems = problems, LockError = null };
         });
-        _scan = (item, read);
+        _scans[item] = read;
         Log($"Re-read {refs.Count} changed mod folder{(refs.Count == 1 ? "" : "s")} on {item.Name}.");
         await BuildRowsAsync(reuseScan: true);
     }
@@ -1296,6 +1354,37 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
+    // ---- coming back after a while -------------------------------------------------------------------------
+
+    /// <summary>How long the app must have been in the background before it checks again, in minutes (Settings → Updates).</summary>
+    public static IReadOnlyList<int> RefreshAfterAwayChoices { get; } = [15, 30, 60, 120];
+
+    [ObservableProperty] private bool _refreshAfterAway;
+    [ObservableProperty] private int _refreshAfterAwayMinutes;
+
+    partial void OnRefreshAfterAwayChanged(bool value)
+    {
+        _config.RefreshAfterAway = value;
+        SaveConfig();
+    }
+
+    partial void OnRefreshAfterAwayMinutesChanged(int value)
+    {
+        _config.RefreshAfterAwayMinutes = value;
+        SaveConfig();
+    }
+
+    /// <summary>
+    /// The app was in the background for <paramref name="away"/>. If that's at least the chosen time, checks GitHub and
+    /// reads the selected install again, without pop-ups. Skipped while something is running.
+    /// </summary>
+    public async Task RefreshAfterAwayAsync(TimeSpan away)
+    {
+        if (!RefreshAfterAway || away < TimeSpan.FromMinutes(RefreshAfterAwayMinutes) || IsBusy) return;
+        Log($"Back after {away.TotalMinutes:0} minutes: checking for new builds and reading {SelectedInstall?.Name ?? "the install"} again.");
+        await RefreshCoreAsync(automatic: true);
+    }
+
     // ---- SDMM updates -------------------------------------------------------------------------------------
 
     [ObservableProperty] private bool _checkUpdatesOnStartup;
@@ -1442,7 +1531,7 @@ public sealed partial class MainViewModel : ObservableObject
     {
         EnsureRowsMatchSelection();
         var item = SelectedInstall!;
-        if (_scan is not { } scan || scan.Item != item) return;
+        if (CurrentScan is not { } scan || scan.Item != item) return;
         var needs = row is null ? _unmet
             : DependencyFixer.FindUnmet(scan.Read.Mods, [row.ModReference]);
         if (needs.Count == 0)
@@ -1538,7 +1627,7 @@ public sealed partial class MainViewModel : ObservableObject
     /// for planning. Local installs are read fresh, which is cheap.
     /// </summary>
     private IReadOnlyList<InstalledMod>? CachedRemoteMods(InstallItem item) =>
-        item.IsRemote && _scan is { } s && s.Item == item ? s.Read.Mods : null;
+        item.IsRemote && CurrentScan is { } s && s.Item == item ? s.Read.Mods : null;
 
     /// <summary>Plans (with confirmations) and installs downloaded packages into an open install. False if refused or cancelled.</summary>
     /// <param name="installed">What's installed, when the caller just read it; saves the planner reading it again.</param>
@@ -1605,7 +1694,7 @@ public sealed partial class MainViewModel : ObservableObject
         EnsureRowsMatchSelection();
         var item = SelectedInstall!;
         // Every installed mod counts, not just the listed ones (SMM's mods can depend on a dev build too).
-        var installedHere = _scan is { } last && last.Item == item ? last.Read.Mods
+        var installedHere = CurrentScan is { } last && last.Item == item ? last.Read.Mods
             : await Task.Run(() => { using var o = Open(item); return ModScanner.Scan(o.Install.FileSystem); });
         var deps = DependentsWarning(installedHere, [row!.ModReference]);
         if (!_dialogs.Confirm("Remove dev build", $"Remove {row.ModReference} from {item.Name}?\n\nThe build stays in the download cache, so you can reinstall it without downloading again." +
@@ -2006,6 +2095,7 @@ public sealed partial class MainViewModel : ObservableObject
         if (!_dialogs.EditServer(item.Config, TestServerDraftAsync, out var password)) return;
         if (password is not null) item.Config.ProtectedPassword = SecretProtector.Protect(password);
         item.Refresh();
+        _scans.Remove(item); // another host or folder: read it again
         SaveConfig();
         RememberSelection(); // a new host or folder changes the server's key
     }
@@ -2019,6 +2109,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         Installs.Remove(item);
         _connections.Forget(item);
+        _scans.Remove(item);
         if (SelectedLocal == item) SelectedLocal = Installs.FirstOrDefault(i => !i.IsServer);
         if (SelectedServer == item) SelectedServer = Installs.FirstOrDefault(i => i.IsServer);
         if (_syncFor is { } p && (p.Server == item || p.Local == item))
@@ -2366,7 +2457,7 @@ public sealed partial class MainViewModel : ObservableObject
 
     private void RefreshModpackState()
     {
-        if (_scan is { } s && s.Item == SelectedInstall) UpdateModpackState(s.Item, s.Read.Mods);
+        if (CurrentScan is { } s) UpdateModpackState(s.Item, s.Read.Mods);
         else
         {
             ModpackMismatchText = ModpackMismatchDetail = "";
@@ -2417,7 +2508,7 @@ public sealed partial class MainViewModel : ObservableObject
     private void UpdateActiveModpack()
     {
         var item = SelectedInstall;
-        if (ActivePackFor(item) is not { } pack || _scan is not { } s || s.Item != item) return;
+        if (ActivePackFor(item) is not { } pack || CurrentScan is not { } s || s.Item != item) return;
         if (Sdmm.Core.Modpacks.ModpackIO.Follow(pack, s.Read.Mods, item!.IsServer, SmrSourcePrefix, null, null, DateTimeOffset.UtcNow))
         {
             Log($"Modpack '{pack.Name}' updated to match {item.Name}.");
