@@ -222,17 +222,13 @@ public sealed class SftpInstallFileSystem : IInstallFileSystem, IDisposable
         Forget(full);
         if (!TryAttrs(full, out var dir)) return;
         if (!dir) throw new IOException($"{full} is not a folder.");
-        DeleteRecursive(full);
-    }
-
-    private void DeleteRecursive(string full)
-    {
-        foreach (var e in C.ListDirectory(full).Where(e => e.Name is not "." and not "..").ToList())
-        {
-            if (e.IsDirectory) DeleteRecursive(e.FullName);
-            else C.DeleteFile(e.FullName);
-        }
-        C.DeleteDirectory(full);
+        // Several requests at a time (see TreeDelete): SSH.NET matches each reply to its request.
+        TreeDelete.Run(full,
+            folder => C.ListDirectory(folder).Where(e => e.Name is not "." and not "..")
+                .Select(e => new TreeDelete.Entry(e.FullName, e.IsDirectory)).ToList(),
+            file => C.DeleteFile(file),
+            folder => C.DeleteDirectory(folder),
+            MaxConcurrentRequests);
     }
 
     public void MoveDirectory(string from, string to)

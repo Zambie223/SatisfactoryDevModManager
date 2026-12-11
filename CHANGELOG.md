@@ -2,6 +2,11 @@
 
 Changes since the first public release of Satisfactory Dev Mod Manager. The first public release itself is described in the [README](README.md); this file lists what changed in each public update after it.
 
+## Unreleased
+
+### Changed
+- Removing or updating a mod on a hosted SFTP server deletes the old files several at a time instead of one by one. In a test on a hosted server, deleting a 60-file mod took about 1.3 s instead of about 8 s.
+
 ## 0.4.9 (2026-12-10)
 
 ### Fixed
